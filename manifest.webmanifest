@@ -1,0 +1,19 @@
+{
+  "name": "Paper Horizon",
+  "short_name": "Paper Horizon",
+  "description": "3D paper glider flight across sunlit biomes with an origami upgrade tree.",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F7F1E3",
+  "theme_color": "#E8A838",
+  "lang": "en",
+  "icons": [
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

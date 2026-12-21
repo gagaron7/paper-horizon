@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#E8A838">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <title>Paper Horizon</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+  <link rel="apple-touch-icon" href="./icons/icon.svg">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <!-- Floating frameless top HUD -->
+  <header id="hud-top" class="hud-top">
+    <div class="hud-left">
+      <div id="hud-dist-wrap" class="dist-block hidden">
+        <span id="hud-dist" class="dist-num">0</span>
+        <span class="dist-unit">m</span>
+      </div>
+      <div id="hud-biome" class="biome-tag">
+        <span class="biome-dot"></span>
+        <span id="hud-biome-name">Sunlit Valley</span>
+      </div>
+      <div id="hud-best-mini" class="best-mini">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2L14.9 8.6L22 9.3L16.6 14L18.2 21L12 17.3L5.8 21L7.4 14L2 9.3L9.1 8.6Z" fill="currentColor"/></svg>
+        <span id="hud-best-val">0 m</span>
+      </div>
+    </div>
+
+    <div class="hud-right">
+      <button id="btn-crystals" class="crystal-pill" type="button" aria-label="Wind Crystals">
+        <svg class="ic ic-crystal" viewBox="0 0 24 24" aria-hidden="true">
+          <polygon points="12,2 20,10 12,22 4,10" fill="currentColor"/>
+          <polygon points="12,2 20,10 12,13" fill="#FFF8E6" opacity="0.55"/>
+        </svg>
+        <span id="hud-crystals">0</span>
+      </button>
+      <button id="btn-mute" class="icon-btn" type="button" aria-label="Toggle Sound">
+        <svg id="ic-sound-on" class="ic" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 9.5V14.5H8L13.5 19V5L8 9.5H4Z" fill="currentColor"/>
+          <path d="M16.5 8.5C18 10 18 14 16.5 15.5M19 6C21.8 8.8 21.8 15.2 19 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+        <svg id="ic-sound-off" class="ic hidden" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 9.5V14.5H8L13.5 19V5L8 9.5H4Z" fill="currentColor"/>
+          <path d="M16.5 9.5L21.5 14.5M21.5 9.5L16.5 14.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Vertical airspeed & altitude gauge -->
+  <aside id="flight-gauges" class="flight-gauges hidden" aria-hidden="true">
+    <div class="gauge-col">
+      <div class="gauge-track">
+        <div class="gauge-zone-sweet"></div>
+        <div class="gauge-zone-stall"></div>
+        <div id="gauge-speed-fill" class="gauge-fill"></div>
+        <div id="gauge-speed-pin" class="gauge-pin"></div>
+      </div>
+      <div class="gauge-val"><span id="hud-speed">0</span><small>km/h</small></div>
+    </div>
+    <div class="alt-readout">
+      <svg class="ic-sm" viewBox="0 0 24 24"><path d="M12 4L18 12H13.5V20H10.5V12H6L12 4Z" fill="currentColor"/></svg>
+      <span id="hud-alt">0</span><small>m</small>
+    </div>
+  </aside>
+
+  <!-- Dynamic flight callouts -->
+  <div id="callout-layer" class="callout-layer" aria-live="polite">
+    <div id="stall-banner" class="stall-banner hidden">
+      <svg class="ic-sm" viewBox="0 0 24 24"><path d="M12 3L22 20H2L12 3ZM11 10V14H13V10H11ZM11 16V18H13V16H11Z" fill="currentColor"/></svg>
+      <span>Stall — pitch nose down</span>
+    </div>
+    <div id="combo-pill" class="combo-pill hidden">
+      <span id="combo-text">×2</span>
+    </div>
+    <div id="toast-feed" class="toast-feed"></div>
+  </div>
+
+  <!-- Bottom flight controls -->
+  <div id="flight-bottom" class="flight-bottom hidden">
+    <div id="flight-hint" class="flight-hint">
+      <span>Drag down for speed · up for lift · sideways to dodge</span>
+    </div>
+    <button id="btn-gust" class="gust-btn hidden" type="button" aria-label="Wind Gust">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M3 9H15.5C17.4 9 19 7.4 19 5.5C19 3.6 17.4 2 15.5 2C14.1 2 12.9 2.9 12.4 4.1M3 14H19C20.7 14 22 15.3 22 17C22 18.7 20.7 20 19 20C17.7 20 16.6 19.2 16.2 18M3 11.5H12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+      </svg>
+      <span id="gust-count">1</span>
+    </button>
+  </div>
+
+  <!-- Launch timing arc -->
+  <div id="launch-arc-wrap" class="launch-arc-wrap hidden" aria-hidden="true">
+    <svg class="launch-arc-svg" viewBox="0 0 220 130">
+      <path d="M 24 112 A 86 86 0 0 1 196 112" fill="none" stroke="rgba(30,38,56,0.16)" stroke-width="10" stroke-linecap="round"/>
+      <path id="launch-sweet-arc" d="M 96 27 A 86 86 0 0 1 148 34" fill="none" stroke="#E8A838" stroke-width="12" stroke-linecap="round"/>
+      <circle id="launch-needle" cx="24" cy="112" r="9" fill="#D96B43" stroke="#FFFDF8" stroke-width="3"/>
+    </svg>
+    <div id="launch-label" class="launch-label">Release in gold zone</div>
+  </div>
+
+  <!-- Title screen -->
+  <section id="screen-title" class="screen screen-title">
+    <div class="title-hero">
+      <div class="title-eyebrow">ORIGAMI FLIGHT ATELIER</div>
+      <h1 class="title-main">Paper<br>Horizon</h1>
+      <div id="title-tier-badge" class="tier-badge">
+        <svg class="ic-sm" viewBox="0 0 24 24" aria-hidden="true"><polygon points="22,4 2,12 10,14.5 13,21 15.5,16 19.5,18.5" fill="currentColor"/></svg>
+        <span id="title-plane-name">White Sheet</span>
+      </div>
+    </div>
+
+    <div class="title-actions">
+      <button id="btn-launch" class="cta-launch" type="button">
+        <span class="cta-launch-kicker">HOLD &amp; RELEASE</span>
+        <span class="cta-launch-main">Launch</span>
+        <svg class="cta-arrow" viewBox="0 0 28 28" aria-hidden="true">
+          <polygon points="25,14 4,5 9,14 4,23" fill="currentColor"/>
+        </svg>
+      </button>
+
+      <div class="title-secondary-row">
+        <button id="btn-open-tree" class="fold-btn" type="button">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+            <polygon points="12,2 21,9 17.5,21 6.5,21 3,9" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M12 2V21M3 9L12 13L21 9" fill="none" stroke="currentColor" stroke-width="1.6"/>
+          </svg>
+          <span>Atelier</span>
+          <span id="tree-afford-dot" class="afford-dot hidden"></span>
+        </button>
+
+        <div class="stat-chip">
+          <span class="stat-chip-label">Biomes</span>
+          <strong id="title-biomes-count">1 / 4</strong>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Post-flight summary -->
+  <section id="screen-summary" class="screen screen-summary hidden" aria-modal="true" role="dialog">
+    <div class="summary-sheet">
+      <div class="summary-top">
+        <span id="sum-reason" class="sum-reason">Smooth Landing</span>
+        <span id="sum-new-record" class="record-tag hidden">NEW RECORD</span>
+      </div>
+
+      <div class="sum-distance">
+        <span id="sum-dist-val">0</span><small>m</small>
+      </div>
+      <div id="sum-biome-reached" class="sum-biome">Sunlit Valley</div>
+
+      <div class="sum-metrics">
+        <div class="sum-metric">
+          <svg class="ic-sm ic-crystal" viewBox="0 0 24 24"><polygon points="12,2 20,10 12,22 4,10" fill="currentColor"/></svg>
+          <div>
+            <strong id="sum-earned">+0</strong>
+            <span>crystals</span>
+          </div>
+        </div>
+        <div class="sum-metric">
+          <svg class="ic-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2.5"/></svg>
+          <div>
+            <strong id="sum-rings">0</strong>
+            <span>rings</span>
+          </div>
+        </div>
+        <div class="sum-metric">
+          <svg class="ic-sm" viewBox="0 0 24 24"><path d="M4 17L12 5L20 17H4Z" fill="currentColor"/></svg>
+          <div>
+            <strong id="sum-nearmiss">0</strong>
+            <span>close calls</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="sum-actions">
+        <button id="btn-retry" class="cta-launch cta-compact" type="button">
+          <span class="cta-launch-main">Fly Again</span>
+          <svg class="cta-arrow" viewBox="0 0 28 28" aria-hidden="true">
+            <polygon points="25,14 4,5 9,14 4,23" fill="currentColor"/>
+          </svg>
+        </button>
+        <button id="btn-summary-tree" class="fold-btn fold-btn-wide" type="button">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+            <polygon points="12,2 21,9 17.5,21 6.5,21 3,9" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M12 2V21M3 9L12 13L21 9" fill="none" stroke="currentColor" stroke-width="1.6"/>
+          </svg>
+          <span>Origami Atelier</span>
+          <span id="sum-afford-dot" class="afford-dot hidden"></span>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Origami Skill Tree -->
+  <section id="screen-tree" class="screen screen-tree hidden" aria-modal="true" role="dialog">
+    <div class="tree-header">
+      <div>
+        <div class="tree-kicker">ORIGAMI ATELIER</div>
+        <h2 class="tree-title">Fold Your Glider</h2>
+      </div>
+      <div class="tree-header-right">
+        <div class="tree-crystals-pill" aria-label="Crystal Balance">
+          <svg class="ic-sm ic-crystal" viewBox="0 0 24 24" aria-hidden="true">
+            <polygon points="12,2 20,10 12,22 4,10" fill="currentColor"/>
+            <polygon points="12,2 20,10 12,13" fill="#FFF8E6" opacity="0.55"/>
+          </svg>
+          <span id="tree-crystals-val">0</span>
+        </div>
+        <button id="btn-close-tree" class="close-fold-btn" type="button" aria-label="Back to Ramp">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M6 6L18 18M18 6L6 18" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="tree-legend">
+      <span class="leg leg-launch">Launch</span>
+      <span class="leg leg-aero">Aero</span>
+      <span class="leg leg-path">Path</span>
+      <span id="tree-tier-label" class="leg-tier">White Sheet</span>
+    </div>
+
+    <div class="tree-canvas-wrap">
+      <svg id="tree-lines" class="tree-lines" viewBox="0 0 360 390" preserveAspectRatio="xMidYMid meet"></svg>
+      <div id="tree-nodes" class="tree-nodes"></div>
+    </div>
+
+    <!-- Selected node detail card (shown on tap) -->
+    <div id="node-detail" class="node-detail">
+      <div class="detail-head">
+        <div class="detail-title-wrap">
+          <span id="detail-branch" class="detail-branch">Launch</span>
+          <h3 id="detail-name" class="detail-name">Launch Power</h3>
+        </div>
+        <span id="detail-lvl" class="detail-lvl">0 / 5</span>
+      </div>
+      <p id="detail-desc" class="detail-desc">Stronger ramp push for higher initial launch speed.</p>
+      <div class="detail-foot">
+        <div id="detail-stat" class="detail-stat">24 m/s → 27 m/s</div>
+        <button id="btn-buy-node" class="buy-btn" type="button">
+          <svg class="ic-sm ic-crystal" viewBox="0 0 24 24"><polygon points="12,2 20,10 12,22 4,10" fill="currentColor"/></svg>
+          <span id="buy-cost">18</span>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
