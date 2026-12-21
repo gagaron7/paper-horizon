@@ -40,6 +40,9 @@ const ui = {
   gaugeSpeedPin: $("gauge-speed-pin"),
   hudSpeed: $("hud-speed"),
   hudAlt: $("hud-alt"),
+  pitchArcWrap: $("pitch-arc-wrap"),
+  pitchDot: $("pitch-dot"),
+  pitchDeg: $("pitch-deg"),
 
   stallBanner: $("stall-banner"),
   comboPill: $("combo-pill"),
@@ -122,6 +125,7 @@ const flight = {
   elapsed: 0,
   shake: 0,
   thermalToastCd: 0,
+  recordBroken: false,
 };
 
 const launcher = {
@@ -203,7 +207,9 @@ function resetPlaneOnRamp() {
   flight.elapsed = 0;
   flight.shake = 0;
   flight.thermalToastCd = 0;
+  flight.recordBroken = false;
 
+  world.setRecordBanner(state.bestDist);
   world.planeGroup.position.copy(flight.pos);
   world.planeGroup.rotation.set(flight.pitch, 0, 0);
   world.resetTrails(flight.pos);
@@ -221,6 +227,7 @@ function setMode(nextMode) {
   const inAir = mode === "flying";
   ui.hudDistWrap.classList.toggle("hidden", !inAir);
   ui.flightGauges.classList.toggle("hidden", !inAir);
+  ui.pitchArcWrap.classList.toggle("hidden", !inAir);
   ui.flightBottom.classList.toggle("hidden", !inAir);
   if (!inAir) {
     ui.stallBanner.classList.add("hidden");
@@ -295,8 +302,8 @@ function executeLaunch() {
 function triggerGust() {
   if (mode !== "flying" || flight.gustsLeft <= 0) return;
   flight.gustsLeft -= 1;
-  flight.speed = Math.min(54, flight.speed + 11.5);
-  flight.vy = Math.max(flight.vy + 5.2, 6.2);
+  flight.speed = Math.min(params.maxSpeed, flight.speed + 11.5 * params.gustPowerMult);
+  flight.vy = Math.max(flight.vy + 5.2 * params.gustPowerMult, 6.2);
   flight.stalling = false;
   flight.gustFlash = 0.35;
   ui.gustCount.textContent = flight.gustsLeft;
@@ -583,9 +590,9 @@ function stepFlight(dt) {
 
   const drag = params.dragCoeff * flight.speed * flight.speed + 0.22;
   flight.speed += (-gravity * sinP - drag) * dt;
-  flight.speed = Math.max(4.5, Math.min(54, flight.speed));
+  flight.speed = Math.max(4.5, Math.min(params.maxSpeed, flight.speed));
 
-  const liftFactor = isStalling ? 0.25 : Math.min(1.25, flight.speed / 19);
+  const liftFactor = isStalling ? 0.25 : Math.min(1.38, (flight.speed / 19) * params.highSpeedLift);
   const desiredVy = sinP * flight.speed * 0.95 - (isStalling ? 8.4 : 1.75 / Math.max(0.48, liftFactor));
   flight.vy += (desiredVy - flight.vy) * Math.min(1, dt * 4.2);
 
@@ -645,6 +652,40 @@ function stepFlight(dt) {
     }
   }
 
+  // 1b. Personal Best 3D Flag celebration
+  if (!flight.recordBroken && state.bestDist >= 25 && flight.dist >= state.bestDist) {
+    flight.recordBroken = true;
+    sound.playNewRecord();
+    world.spawnBurst(flight.pos, 0xF5BE4F, 18);
+    world.spawnBurst(flight.pos, 0x7AD7F0, 12);
+    showToast("NEW RECORD!", true);
+  }
+
+  // 1c. Golden Draft Gates
+  for (const dg of world.draftGates) {
+    if (dg.cleared) continue;
+    const dz = Math.abs(flight.pos.z - dg.z);
+    if (dz < 2.2) {
+      const dx = Math.abs(flight.pos.x - dg.x);
+      const relY = flight.pos.y - dg.baseY;
+      if (dx < dg.halfGap - 0.5 && relY > 0.5 && relY < dg.height + 1.5) {
+        dg.cleared = true;
+        flight.ringsHit += 1;
+        flight.combo = Math.min(10, flight.combo + 1);
+        flight.comboTimer = params.comboDuration;
+        flight.speed = Math.min(params.maxSpeed, flight.speed + 10 * params.gustPowerMult);
+        flight.vy = Math.max(flight.vy + 2.6, 3.8);
+        const reward = Math.round((9 + flight.combo * 3) * params.crystalMult * params.draftMult);
+        flight.crystalsRun += reward;
+        ui.comboText.textContent = `×${flight.combo}`;
+        ui.comboPill.classList.remove("hidden");
+        sound.playRing(flight.combo + 1);
+        world.spawnBurst(flight.pos, 0xF5BE4F, 16);
+        showToast(`Golden Draft! +${reward}`, true);
+      }
+    }
+  }
+
   // 2. Speed Rings
   for (const r of world.rings) {
     if (r.hit) continue;
@@ -657,8 +698,8 @@ function stepFlight(dt) {
         r.mesh.visible = false;
         flight.ringsHit += 1;
         flight.combo = Math.min(10, flight.combo + 1);
-        flight.comboTimer = 4.5;
-        flight.speed = Math.min(54, flight.speed + 8.5);
+        flight.comboTimer = params.comboDuration;
+        flight.speed = Math.min(params.maxSpeed, flight.speed + 8.5 * params.gustPowerMult);
         flight.vy = Math.max(flight.vy + 2.4, 3.2);
         const reward = Math.round((5 + flight.combo * 2) * params.crystalMult);
         flight.crystalsRun += reward;
@@ -753,6 +794,20 @@ function stepFlight(dt) {
   ui.gaugeSpeedFill.style.height = `${speedPct}%`;
   ui.gaugeSpeedPin.style.bottom = `${speedPct}%`;
   ui.hudAlt.textContent = Math.max(0, Math.round(flight.pos.y - groundY));
+
+  // Airflow / Pitch Arc update (pitch in [-0.66, 0.60])
+  const pNorm = Math.max(0, Math.min(1, (flight.pitch + 0.66) / 1.26));
+  // Arc centered at (104, 82), radius 76, angle from 2.22 rad (bottom) to 4.06 rad (top)
+  const arcAngle = 2.22 + pNorm * (4.06 - 2.22);
+  const px = 104 + Math.cos(arcAngle) * 76;
+  const py = 82 + Math.sin(arcAngle) * 76;
+  ui.pitchDot.setAttribute("cx", px.toFixed(1));
+  ui.pitchDot.setAttribute("cy", py.toFixed(1));
+  const deg = Math.round((flight.pitch * 180) / Math.PI);
+  ui.pitchDeg.textContent = `${deg > 0 ? "+" : ""}${deg}°`;
+  const nearStall = !isStalling && flight.pitch > 0.16 && flight.speed < stallThresh + 4.5;
+  ui.pitchArcWrap.classList.toggle("near-stall", nearStall);
+  ui.pitchArcWrap.classList.toggle("stalling", isStalling);
 
   sound.updateWind((flight.speed - 6) / 36, true);
   world.ensureSpawnedAhead(flight.pos.z, params.ringChance);

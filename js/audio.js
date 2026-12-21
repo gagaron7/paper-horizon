@@ -224,4 +224,24 @@ export class SoundEngine {
       osc.stop(now + i * 0.05 + 0.24);
     });
   }
+
+  playNewRecord() {
+    if (!this.ensure()) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+    notes.forEach((hz, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "triangle";
+      const t = now + i * 0.065;
+      osc.frequency.setValueAtTime(hz, t);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.12, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.52);
+      osc.connect(g); g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.55);
+    });
+  }
 }

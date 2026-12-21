@@ -925,3 +925,60 @@ html, body {
   clip-path: polygon(9px 0, 100% 0, calc(100% - 9px) 100%, 0 100%);
   box-shadow: 0 6px 16px rgba(30, 38, 56, 0.12);
 }
+
+/* === Right Airflow / Pitch Arc === */
+.pitch-arc-wrap {
+  position: fixed;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  pointer-events: none;
+}
+
+.pitch-arc-svg {
+  width: 54px;
+  height: 154px;
+  overflow: visible;
+}
+
+.pitch-arc-wrap.near-stall #pitch-stall-zone {
+  stroke: #E8A838;
+  animation: pulseAmber 0.45s ease-in-out infinite alternate;
+}
+
+.pitch-arc-wrap.stalling #pitch-stall-zone {
+  stroke: #D64545;
+  animation: pulseAmber 0.28s ease-in-out infinite alternate;
+}
+
+@keyframes pulseAmber {
+  from { opacity: 0.45; stroke-width: 6; }
+  to { opacity: 1; stroke-width: 9; }
+}
+
+.pitch-deg {
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  opacity: 0.78;
+  text-shadow: 0 1px 8px rgba(255, 253, 248, 0.9);
+}
+
+/* 12-node compact origami layout */
+.tree-canvas-wrap {
+  min-height: 315px;
+  max-height: 440px;
+}
+
+.origami-node {
+  width: 68px;
+  height: 68px;
+}
+.origami-node .node-ic { width: 17px; height: 17px; }
+.origami-node .node-lvl { font-size: 10px; }

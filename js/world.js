@@ -75,7 +75,9 @@ export class World3D {
     this.obstacles = [];
     this.thermals = [];
     this.rings = [];
+    this.draftGates = [];
     this.crystals = [];
+    this.recordBanner = null;
     this.nextSpawnZ = -48;
 
     // Sdílené geometrie pro 60fps výkon
@@ -544,7 +546,12 @@ export class World3D {
     removeAll(this.obstacles);
     removeAll(this.thermals);
     removeAll(this.rings);
+    removeAll(this.draftGates);
     removeAll(this.crystals);
+    if (this.recordBanner) {
+      this.scene.remove(this.recordBanner);
+      this.recordBanner = null;
+    }
     this.nextSpawnZ = -48;
 
     // Reset terénních bloků na start
@@ -552,6 +559,96 @@ export class World3D {
       const centerZ = 30 - i * this.terrainChunkLen;
       this._updateTerrainGeometry(this.terrainChunks[i], centerZ, BIOMES[0].terrainA, BIOMES[0].terrainB);
     }
+  }
+
+  setRecordBanner(bestDist) {
+    if (this.recordBanner) {
+      this.scene.remove(this.recordBanner);
+      this.recordBanner = null;
+    }
+    if (!bestDist || bestDist < 25) return;
+    const z = -bestDist;
+    const g = new THREE.Group();
+    const poleMat = this._sharedMat.ring;
+    const bannerMat = new THREE.MeshBasicMaterial({
+      color: 0xF5BE4F,
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+    });
+    const flagMat = new THREE.MeshStandardMaterial({
+      color: 0xD96B43,
+      roughness: 0.45,
+      side: THREE.DoubleSide,
+      flatShading: true,
+    });
+
+    const halfW = 14;
+    const poleH = 26;
+    const poleGeo = new THREE.CylinderGeometry(0.28, 0.36, poleH, 6);
+    [-halfW, halfW].forEach((px, idx) => {
+      const gy = getGroundHeight(px, z);
+      const pole = new THREE.Mesh(poleGeo, poleMat);
+      pole.position.set(px, gy + poleH * 0.5, 0);
+      g.add(pole);
+
+      // Origami praporek na vrcholu žerdi
+      const flag = new THREE.Mesh(new THREE.ConeGeometry(1.5, 3.6, 3), flagMat);
+      flag.rotation.z = idx === 0 ? -Math.PI / 2 : Math.PI / 2;
+      flag.position.set(px + (idx === 0 ? 1.8 : -1.8), gy + poleH - 1.2, 0);
+      g.add(flag);
+    });
+
+    // Zlatá stuha mezi žerděmi nad dráhou
+    const midY = Math.max(getGroundHeight(-halfW, z), getGroundHeight(halfW, z)) + poleH - 2.2;
+    const ribbon = new THREE.Mesh(new THREE.PlaneGeometry(halfW * 2, 1.35), bannerMat);
+    ribbon.position.set(0, midY, 0);
+    g.add(ribbon);
+
+    g.position.set(0, 0, z);
+    this.scene.add(g);
+    this.recordBanner = g;
+  }
+
+  _spawnDraftGate(z) {
+    const x = (Math.random() - 0.5) * 16;
+    const gy = getGroundHeight(x, z);
+    const halfGap = 4.3;
+    const gateH = 24;
+    const g = new THREE.Group();
+
+    const pillarGeo = new THREE.CylinderGeometry(0.32, 0.55, gateH, 6);
+    const left = new THREE.Mesh(pillarGeo, this._sharedMat.ring);
+    left.position.set(-halfGap, gateH * 0.5, 0);
+    const right = new THREE.Mesh(pillarGeo, this._sharedMat.ring);
+    right.position.set(halfGap, gateH * 0.5, 0);
+    g.add(left, right);
+
+    // Jemné zlaté proudnice mezi pilíři
+    const bandMat = new THREE.MeshBasicMaterial({
+      color: 0xFFF3CC,
+      transparent: true,
+      opacity: 0.28,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    for (let i = 0; i < 3; i++) {
+      const band = new THREE.Mesh(new THREE.PlaneGeometry(halfGap * 2, 0.35), bandMat);
+      band.position.set(0, 6 + i * 6.5, 0);
+      g.add(band);
+    }
+
+    g.position.set(x, gy, z);
+    this.scene.add(g);
+    this.draftGates.push({
+      mesh: g,
+      x,
+      z,
+      baseY: gy,
+      halfGap,
+      height: gateH,
+      cleared: false,
+    });
   }
 
   ensureSpawnedAhead(planeZ, ringChance) {
@@ -608,6 +705,11 @@ export class World3D {
         radius: 4.1,
         height: 29,
       });
+    }
+
+    // 2b. Golden Draft Gate (od 110 m dál)
+    if (dist >= 110 && Math.random() < 0.32) {
+      this._spawnDraftGate(z - 26);
     }
 
     // 3. Rychlostní prstenec (na uvítací vlně garantovaný poblíž středu)
@@ -739,15 +841,19 @@ export class World3D {
     g.position.set(x, y, z);
     this.scene.add(g);
 
+    const moving = biomeIdx === 1 || biomeIdx === 2;
     this.obstacles.push({
       type: "balloon",
       mesh: g,
       x,
+      baseX: x,
       y,
       baseY: y,
       z,
       radius: 2.75,
       phase: Math.random() * Math.PI * 2,
+      driftAmp: moving ? 4.5 + Math.random() * 3.5 : 0,
+      driftSpeed: moving ? 0.75 + Math.random() * 0.45 : 0,
       nearMissed: false,
     });
   }
@@ -817,7 +923,10 @@ export class World3D {
       if (o.rotor) o.rotor.rotation.z -= dt * 1.9;
       if (o.type === "balloon") {
         o.y = o.baseY + Math.sin(timeSec * 1.2 + o.phase) * 1.6;
-        o.mesh.position.y = o.y;
+        if (o.driftAmp > 0) {
+          o.x = o.baseX + Math.sin(timeSec * o.driftSpeed + o.phase) * o.driftAmp;
+        }
+        o.mesh.position.set(o.x, o.y, o.z);
       }
       if (o.z > cullZ) {
         this.scene.remove(o.mesh);
@@ -836,6 +945,14 @@ export class World3D {
       if (t.z > cullZ) {
         this.scene.remove(t.mesh);
         this.thermals.splice(i, 1);
+      }
+    }
+
+    for (let i = this.draftGates.length - 1; i >= 0; i--) {
+      const dg = this.draftGates[i];
+      if (dg.z > cullZ) {
+        this.scene.remove(dg.mesh);
+        this.draftGates.splice(i, 1);
       }
     }
 
