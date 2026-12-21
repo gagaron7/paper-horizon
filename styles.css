@@ -982,3 +982,105 @@ html, body {
 }
 .origami-node .node-ic { width: 17px; height: 17px; }
 .origami-node .node-lvl { font-size: 10px; }
+
+/* === v1.2 Active Flight Objective === */
+.objective-pill {
+  position: fixed;
+  top: calc(98px + var(--safe-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 19;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 14px;
+  background: rgba(255, 253, 248, 0.8);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  clip-path: polygon(9px 0, 100% 0, calc(100% - 9px) 100%, 0 100%);
+  box-shadow: 0 6px 16px rgba(30, 38, 56, 0.1);
+  pointer-events: none;
+  transition: transform 0.2s ease, background 0.25s ease;
+}
+
+.objective-pill.done {
+  background: linear-gradient(120deg, #E8A838, #D96B43);
+  color: #FFFDF8;
+  transform: translateX(-50%) scale(1.06);
+}
+
+.obj-dot {
+  width: 7px;
+  height: 7px;
+  background: var(--aero);
+  transform: rotate(45deg);
+}
+.objective-pill.done .obj-dot { background: #FFFDF8; }
+
+.obj-prog {
+  opacity: 0.65;
+  font-variant-numeric: tabular-nums;
+}
+
+.obj-reward {
+  color: var(--terra-dark);
+  font-weight: 900;
+}
+.objective-pill.done .obj-reward { color: #FFFDF8; }
+
+/* === v1.2 Airy Biome Entry Banner === */
+.biome-banner {
+  position: fixed;
+  top: 28%;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 21;
+  padding: 12px 34px;
+  text-align: center;
+  background: linear-gradient(90deg, rgba(255,253,248,0), rgba(255,253,248,0.82) 22%, rgba(255,253,248,0.82) 78%, rgba(255,253,248,0));
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  pointer-events: none;
+  animation: biomeSlide 2.2s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+
+.biome-banner-kicker {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.26em;
+  color: var(--terra-dark);
+}
+
+.biome-banner-name {
+  font-size: 26px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  text-transform: uppercase;
+}
+
+@keyframes biomeSlide {
+  0% { opacity: 0; transform: translate(-50%, 10px) scale(0.95); }
+  16% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  80% { opacity: 1; transform: translate(-50%, -2px) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -12px) scale(0.98); }
+}
+
+/* === v1.2 Subtle Touch Pitch Ribbon === */
+.touch-ribbon {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 14;
+  pointer-events: none;
+}
+
+/* Shift callout layer slightly down below objective pill */
+.callout-layer {
+  top: calc(134px + var(--safe-top));
+}

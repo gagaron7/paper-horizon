@@ -85,6 +85,28 @@
     <div id="pitch-deg" class="pitch-deg">0°</div>
   </aside>
 
+
+  <!-- Active Flight Objective (1-line frameless pill) -->
+  <div id="objective-pill" class="objective-pill hidden" aria-live="polite">
+    <span class="obj-dot"></span>
+    <span id="obj-text">Reach 120 m</span>
+    <span id="obj-prog" class="obj-prog">0/120</span>
+    <span id="obj-reward" class="obj-reward">+15</span>
+  </div>
+
+  <!-- Airy Biome Entry Banner -->
+  <div id="biome-banner" class="biome-banner hidden" aria-live="polite">
+    <div class="biome-banner-kicker">ENTERING</div>
+    <div id="biome-banner-name" class="biome-banner-name">Wind Canyon</div>
+  </div>
+
+  <!-- Subtle Touch Pitch Ribbon (visible while dragging in flight) -->
+  <svg id="touch-ribbon" class="touch-ribbon hidden" aria-hidden="true">
+    <line id="touch-line" x1="0" y1="0" x2="0" y2="0" stroke="rgba(255,253,248,0.62)" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="4 5"/>
+    <circle id="touch-anchor" cx="0" cy="0" r="7" fill="none" stroke="rgba(255,253,248,0.55)" stroke-width="2"/>
+    <circle id="touch-finger" cx="0" cy="0" r="11" fill="rgba(232,168,56,0.28)" stroke="#FFFDF8" stroke-width="2"/>
+  </svg>
+
   <!-- Dynamic flight callouts -->
   <div id="callout-layer" class="callout-layer" aria-live="polite">
     <div id="stall-banner" class="stall-banner hidden">

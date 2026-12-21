@@ -43,6 +43,16 @@ const ui = {
   pitchArcWrap: $("pitch-arc-wrap"),
   pitchDot: $("pitch-dot"),
   pitchDeg: $("pitch-deg"),
+  objectivePill: $("objective-pill"),
+  objText: $("obj-text"),
+  objProg: $("obj-prog"),
+  objReward: $("obj-reward"),
+  biomeBanner: $("biome-banner"),
+  biomeBannerName: $("biome-banner-name"),
+  touchRibbon: $("touch-ribbon"),
+  touchLine: $("touch-line"),
+  touchAnchor: $("touch-anchor"),
+  touchFinger: $("touch-finger"),
 
   stallBanner: $("stall-banner"),
   comboPill: $("combo-pill"),
@@ -126,7 +136,57 @@ const flight = {
   shake: 0,
   thermalToastCd: 0,
   recordBroken: false,
+  crystalsPicked: 0,
+  objIndex: 0,
+  objDoneFlash: 0,
 };
+
+const FLIGHT_OBJECTIVES = [
+  { label: "Reach 120 m", target: 120, reward: 14, getVal: () => Math.floor(flight.dist) },
+  { label: "Collect 6 Crystals", target: 6, reward: 16, getVal: () => flight.crystalsPicked },
+  { label: "Thread 2 Rings", target: 2, reward: 22, getVal: () => flight.ringsHit },
+  { label: "2 Close Calls", target: 2, reward: 24, getVal: () => flight.nearMisses },
+  { label: "Reach 300 m", target: 300, reward: 32, getVal: () => Math.floor(flight.dist) },
+  { label: "Collect 14 Crystals", target: 14, reward: 35, getVal: () => flight.crystalsPicked },
+  { label: "Reach 600 m", target: 600, reward: 55, getVal: () => Math.floor(flight.dist) },
+];
+
+let biomeBannerTimer = null;
+function triggerBiomeBanner(name) {
+  ui.biomeBannerName.textContent = name;
+  ui.biomeBanner.classList.remove("hidden");
+  // Restart animation cleanly
+  ui.biomeBanner.style.animation = "none";
+  void ui.biomeBanner.offsetWidth;
+  ui.biomeBanner.style.animation = "";
+  clearTimeout(biomeBannerTimer);
+  biomeBannerTimer = setTimeout(() => ui.biomeBanner.classList.add("hidden"), 2250);
+}
+
+function updateObjectiveHUD(dt) {
+  if (flight.objDoneFlash > 0) {
+    flight.objDoneFlash -= dt;
+    if (flight.objDoneFlash <= 0) {
+      ui.objectivePill.classList.remove("done");
+    }
+  }
+  const obj = FLIGHT_OBJECTIVES[flight.objIndex % FLIGHT_OBJECTIVES.length];
+  const val = Math.min(obj.target, obj.getVal());
+  ui.objText.textContent = obj.label;
+  ui.objProg.textContent = `${val}/${obj.target}`;
+  ui.objReward.textContent = `+${obj.reward}`;
+
+  if (val >= obj.target) {
+    const bonus = Math.round(obj.reward * params.crystalMult);
+    flight.crystalsRun += bonus;
+    flight.objIndex += 1;
+    flight.objDoneFlash = 0.75;
+    ui.objectivePill.classList.add("done");
+    sound.playRing(6);
+    world.spawnBurst(flight.pos, 0xF5BE4F, 12);
+    showToast(`Goal Complete! +${bonus}`, true);
+  }
+}
 
 const launcher = {
   active: false,
@@ -208,6 +268,10 @@ function resetPlaneOnRamp() {
   flight.shake = 0;
   flight.thermalToastCd = 0;
   flight.recordBroken = false;
+  flight.crystalsPicked = 0;
+  flight.objIndex = state.flights % 3;
+  flight.objDoneFlash = 0;
+  ui.objectivePill.classList.remove("done");
 
   world.setRecordBanner(state.bestDist);
   world.planeGroup.position.copy(flight.pos);
@@ -228,6 +292,11 @@ function setMode(nextMode) {
   ui.hudDistWrap.classList.toggle("hidden", !inAir);
   ui.flightGauges.classList.toggle("hidden", !inAir);
   ui.pitchArcWrap.classList.toggle("hidden", !inAir);
+  ui.objectivePill.classList.toggle("hidden", !inAir);
+  if (!inAir) {
+    ui.touchRibbon.classList.add("hidden");
+    ui.biomeBanner.classList.add("hidden");
+  }
   ui.flightBottom.classList.toggle("hidden", !inAir);
   if (!inAir) {
     ui.stallBanner.classList.add("hidden");
@@ -483,6 +552,7 @@ window.addEventListener("pointerup", () => {
   }
   input.dragging = false;
   input.pointerId = null;
+  ui.touchRibbon.classList.add("hidden");
 });
 
 ui.canvas.addEventListener("pointerdown", (e) => {
@@ -496,6 +566,15 @@ ui.canvas.addEventListener("pointerdown", (e) => {
   input.pointerId = e.pointerId;
   input.lastX = e.clientX;
   input.lastY = e.clientY;
+  ui.touchAnchor.setAttribute("cx", e.clientX);
+  ui.touchAnchor.setAttribute("cy", e.clientY);
+  ui.touchFinger.setAttribute("cx", e.clientX);
+  ui.touchFinger.setAttribute("cy", e.clientY);
+  ui.touchLine.setAttribute("x1", e.clientX);
+  ui.touchLine.setAttribute("y1", e.clientY);
+  ui.touchLine.setAttribute("x2", e.clientX);
+  ui.touchLine.setAttribute("y2", e.clientY);
+  ui.touchRibbon.classList.remove("hidden");
 });
 
 window.addEventListener("pointermove", (e) => {
@@ -507,6 +586,10 @@ window.addEventListener("pointermove", (e) => {
 
   flight.targetPitch = Math.max(-0.66, Math.min(0.6, flight.targetPitch - dy * 0.0048));
   flight.steerX = Math.max(-1, Math.min(1, flight.steerX + dx * 0.0075));
+  ui.touchFinger.setAttribute("cx", e.clientX);
+  ui.touchFinger.setAttribute("cy", e.clientY);
+  ui.touchLine.setAttribute("x2", e.clientX);
+  ui.touchLine.setAttribute("y2", e.clientY);
 });
 
 window.addEventListener("keydown", (e) => {
@@ -635,7 +718,7 @@ function stepFlight(dt) {
   if (biome.id !== flight.currentBiomeId) {
     flight.currentBiomeId = biome.id;
     setBiomeUI(biome);
-    showToast(`New Biome: ${biome.name}`, true);
+    triggerBiomeBanner(biome.name);
   }
 
   // 1. Thermals
@@ -725,6 +808,7 @@ function stepFlight(dt) {
       c.mesh.visible = false;
       const val = Math.max(1, Math.round(2 * params.crystalMult));
       flight.crystalsRun += val;
+      flight.crystalsPicked += 1;
       sound.playCrystal(Math.max(1, flight.combo));
     }
   }
@@ -809,6 +893,7 @@ function stepFlight(dt) {
   ui.pitchArcWrap.classList.toggle("near-stall", nearStall);
   ui.pitchArcWrap.classList.toggle("stalling", isStalling);
 
+  updateObjectiveHUD(dt);
   sound.updateWind((flight.speed - 6) / 36, true);
   world.ensureSpawnedAhead(flight.pos.z, params.ringChance);
 }
