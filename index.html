@@ -83,6 +83,9 @@
       <circle id="pitch-dot" cx="27" cy="82" r="5.5" fill="#1E2638" stroke="#FFFDF8" stroke-width="2"/>
     </svg>
     <div id="pitch-deg" class="pitch-deg">0°</div>
+    <div id="gust-dir" class="gust-dir hidden" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><path d="M12 20V5M6.5 10.5L12 5L17.5 10.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </div>
   </aside>
 
 
@@ -284,6 +287,20 @@
     </div>
 
     <div class="atelier-preview-gap" aria-hidden="true"></div>
+
+    <div class="flight-log" id="flight-log">
+      <div class="flight-log-head">
+        <span>Flight Log</span>
+        <button id="btn-haptics" class="haptic-toggle" type="button" aria-pressed="true">Haptics On</button>
+      </div>
+      <div class="flight-log-grid">
+        <div><strong id="log-best">0 m</strong><span>Best Distance</span></div>
+        <div><strong id="log-daily">0 m</strong><span>Daily Best</span></div>
+        <div><strong id="log-flow">×1.0</strong><span>Best Flow</span></div>
+        <div><strong id="log-arches">0</strong><span>Arches Threaded</span></div>
+        <div><strong id="log-swoops">0</strong><span>Swoops</span></div>
+      </div>
+    </div>
 
     <div class="skin-rack">
       <div class="skin-rack-head">

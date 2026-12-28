@@ -64,6 +64,13 @@ const ui = {
   touchFinger: $("touch-finger"),
 
   stallBanner: $("stall-banner"),
+  gustDir: $("gust-dir"),
+  btnHaptics: $("btn-haptics"),
+  logBest: $("log-best"),
+  logDaily: $("log-daily"),
+  logFlow: $("log-flow"),
+  logArches: $("log-arches"),
+  logSwoops: $("log-swoops"),
   flowPill: $("flow-pill"),
   flowMult: $("flow-mult"),
   flowBarFill: $("flow-bar-fill"),
@@ -171,6 +178,8 @@ const flight = {
   swoopCd: 0,
   swoopsHit: 0,
   archesThreaded: 0,
+  gustVisual: 0,
+  prevPitch: 0.06,
 };
 
 const FLIGHT_OBJECTIVES = [
@@ -272,6 +281,27 @@ function bumpFlow(playChime = true) {
   return mult;
 }
 
+
+function pulseHaptic(ms = 10) {
+  if (!state.haptics) return;
+  try { navigator.vibrate?.(ms); } catch { /* unsupported */ }
+}
+
+function renderFlightLog() {
+  if (!ui.logBest) return;
+  ui.logBest.textContent = `${Math.floor(state.bestDist || 0)} m`;
+  ui.logDaily.textContent = `${Math.floor(getDailyBest(state))} m`;
+  ui.logFlow.textContent = `×${Number(state.bestFlow || 1).toFixed(1)}`;
+  ui.logArches.textContent = String(Math.floor(state.archesThreaded || 0));
+  ui.logSwoops.textContent = String(Math.floor(state.swoops || 0));
+  if (ui.btnHaptics) {
+    const on = state.haptics !== false;
+    ui.btnHaptics.textContent = on ? "Haptics On" : "Haptics Off";
+    ui.btnHaptics.classList.toggle("off", !on);
+    ui.btnHaptics.setAttribute("aria-pressed", String(on));
+  }
+}
+
 function syncHeaderAndTitle() {
   const tier = getPlaneTier(state);
   const skin = getSkinById(state.skin);
@@ -304,6 +334,7 @@ function syncHeaderAndTitle() {
 
   ui.icSoundOn.classList.toggle("hidden", state.muted);
   ui.icSoundOff.classList.toggle("hidden", !state.muted);
+  renderFlightLog();
 }
 
 function setBiomeUI(biome) {
@@ -386,6 +417,7 @@ function setMode(nextMode) {
     ui.stallBanner.classList.add("hidden");
     ui.comboPill.classList.add("hidden");
     ui.flowPill.classList.add("hidden");
+    if (ui.gustDir) ui.gustDir.classList.add("hidden");
     sound.updateWind(0, false);
   }
 }
@@ -460,6 +492,7 @@ function triggerGust() {
   flight.vy = Math.max(flight.vy + 5.2 * params.gustPowerMult, 6.2);
   flight.stalling = false;
   flight.gustFlash = 0.35;
+  flight.gustVisual = 0.95;
   ui.gustCount.textContent = flight.gustsLeft;
   ui.btnGust.classList.toggle("empty", flight.gustsLeft <= 0);
   sound.playGust();
@@ -474,6 +507,7 @@ function finishFlight(reasonText, crashed) {
   if (crashed) {
     world.spawnBurst(flight.pos, 0xD96B43, 18);
   }
+  world.spawnLandingPuff(flight.pos);
 
   const distInt = Math.max(1, Math.floor(flight.dist));
   const distReward = Math.round(distInt * 0.095 * params.crystalMult);
@@ -486,6 +520,9 @@ function finishFlight(reasonText, crashed) {
   state.flights += 1;
   if (isNewRecord) state.bestDist = distInt;
   if (flight.currentBiomeId > state.maxBiome) state.maxBiome = flight.currentBiomeId;
+  state.bestFlow = Math.max(Number(state.bestFlow) || 1, flight.maxFlow || 1);
+  state.archesThreaded = (Number(state.archesThreaded) || 0) + (flight.archesThreaded || 0);
+  state.swoops = (Number(state.swoops) || 0) + (flight.swoopsHit || 0);
   saveState(state);
   syncHeaderAndTitle();
 
@@ -769,6 +806,15 @@ function setFlightMode(next) {
 if (ui.btnModeFree) ui.btnModeFree.addEventListener("click", () => setFlightMode("free"));
 if (ui.btnModeDaily) ui.btnModeDaily.addEventListener("click", () => setFlightMode("daily"));
 
+if (ui.btnHaptics) {
+  ui.btnHaptics.addEventListener("click", () => {
+    state.haptics = !(state.haptics !== false);
+    saveState(state);
+    renderFlightLog();
+    if (state.haptics) pulseHaptic(10);
+  });
+}
+
 ui.btnMute.addEventListener("click", () => {
   state.muted = !state.muted;
   sound.setMuted(state.muted);
@@ -860,6 +906,7 @@ function stepFlight(dt) {
       flight.flowLevel = 0;
       flight.flowTimer = 0;
       ui.flowPill.classList.add("hidden");
+    if (ui.gustDir) ui.gustDir.classList.add("hidden");
     } else {
       ui.flowBarFill.style.width = `${Math.max(0, (flight.flowTimer / FLOW_WINDOW) * 100).toFixed(1)}%`;
     }
@@ -884,6 +931,7 @@ function stepFlight(dt) {
     flight.swoopArmTimer = 0;
     flight.swoopCd = 3.2;
     flight.swoopsHit += 1;
+    pulseHaptic(10);
     flight.speed = Math.min(params.maxSpeed, flight.speed + 6.5);
     flight.vy = Math.max(flight.vy + 2.2, 3.6);
     flight.trailBoost = Math.max(flight.trailBoost, 0.85);
@@ -934,6 +982,7 @@ function stepFlight(dt) {
       const relY = flight.pos.y - dg.baseY;
       if (dx < dg.halfGap - 0.5 && relY > 0.5 && relY < dg.height + 1.5) {
         dg.cleared = true;
+        pulseHaptic(10);
         flight.ringsHit += 1;
         flight.combo = Math.min(10, flight.combo + 1);
         flight.comboTimer = params.comboDuration;
@@ -1061,6 +1110,7 @@ function stepFlight(dt) {
     if (!sa.threaded && relX < sa.halfGap - 1.4 && relY > 1.0 && relY < sa.archHeight - 0.8 && dz < 2.2) {
       sa.threaded = true;
       flight.archesThreaded += 1;
+      pulseHaptic(10);
       flight.speed = Math.min(params.maxSpeed, flight.speed + 6.8);
       flight.vy = Math.max(flight.vy + 1.8, 2.8);
       flight.trailBoost = Math.max(flight.trailBoost, 0.9);
@@ -1110,6 +1160,7 @@ function stepFlight(dt) {
       }
       if (!o.gateCleared && relX < o.halfGap - 1.2 && relY > 1 && relY < o.archHeight - 0.8 && dz < 1.6) {
         o.gateCleared = true;
+        pulseHaptic(10);
         awardNearMiss("Gate Clear!");
       }
     }
@@ -1132,6 +1183,13 @@ function stepFlight(dt) {
   const speedGlow = Math.max(0, Math.min(1, (flight.speed - 16) / 34));
   const trailPower = Math.min(1, 0.22 + dive * 1.35 + speedGlow * 0.28 + flight.trailBoost * 0.7);
   world.updateTrails(trailPower);
+  const pullUp = Math.max(0, flight.pitch - flight.prevPitch) / Math.max(dt, 0.001);
+  flight.prevPitch = flight.pitch;
+  const flex = Math.min(1, Math.max(0, pullUp * 0.22) + Math.max(0, (flight.speed - 26) / 28) * 0.7 + (flight.gustVisual > 0 ? 0.35 : 0));
+  world.setWingFlex(flex);
+  flight.gustVisual = Math.max(0, (flight.gustVisual || 0) - dt);
+  world.updateGustStreaks(flight.gustVisual > 0, flight.pos, dt);
+  if (ui.gustDir) ui.gustDir.classList.toggle("hidden", flight.gustVisual <= 0);
 
   ui.hudDist.textContent = Math.floor(flight.dist);
   ui.hudCrystals.textContent = Math.floor(state.crystals + flight.crystalsRun);
@@ -1260,6 +1318,7 @@ window.__PO_GAME__ = {
     world.ensureSpawnedAhead(flight.pos.z, params.ringChance);
   },
   debugPillows: () => world.pillows.map((p) => ({ x: p.x, y: p.y, z: p.z, top: p.top })),
+  debugGust: () => ({ visual: flight.gustVisual, streaks: world.gustStreaks ? world.gustStreaks.filter((x) => x.line.visible).length : 0, flex: world.wingFlex }),
   debugStoneArches: () => world.stoneArches.map((a) => ({ x: a.x, y: a.baseY, z: a.z, halfGap: a.halfGap, archHeight: a.archHeight, threaded: a.threaded })),
   debugLandmarks: () => world.landmarks.map((l) => l.kind),
   debugTriggerSwoop: () => {

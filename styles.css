@@ -986,7 +986,7 @@ html, body {
 /* === v1.2 Active Flight Objective === */
 .objective-pill {
   position: fixed;
-  top: calc(98px + var(--safe-top));
+  top: calc(112px + var(--safe-top));
   left: 50%;
   transform: translateX(-50%);
   z-index: 19;
@@ -1080,9 +1080,9 @@ html, body {
   pointer-events: none;
 }
 
-/* Shift callout layer slightly down below objective pill */
+/* Shift callout layer below objective pill */
 .callout-layer {
-  top: calc(134px + var(--safe-top));
+  top: calc(148px + var(--safe-top));
 }
 
 
@@ -1317,4 +1317,81 @@ html, body {
   height: 7px;
   background: var(--aero);
   transform: rotate(45deg);
+}
+
+
+/* === v2.2 Flight Log, Haptics, Gust indicator === */
+.flight-log {
+  width: 100%;
+  max-width: 390px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.flight-log-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+.haptic-toggle {
+  border: 0;
+  background: rgba(30, 38, 56, 0.08);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  padding: 5px 10px;
+  clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+  cursor: pointer;
+}
+.haptic-toggle.off {
+  color: var(--ink-soft);
+  background: rgba(30, 38, 56, 0.04);
+}
+.flight-log-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+}
+.flight-log-grid div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+}
+.flight-log-grid strong {
+  font-size: 13px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.flight-log-grid span {
+  font-size: 8.5px;
+  font-weight: 800;
+  line-height: 1.15;
+  text-align: center;
+  color: var(--ink-soft);
+}
+.atelier-preview-gap {
+  height: 92px;
+  flex-basis: 92px;
+}
+.gust-dir {
+  width: 22px;
+  height: 22px;
+  color: #2F86A6;
+  margin-top: 2px;
+  animation: gustNudge 0.45s ease-in-out infinite alternate;
+}
+.gust-dir svg { width: 22px; height: 22px; display: block; }
+@keyframes gustNudge {
+  from { transform: translateY(2px); opacity: 0.65; }
+  to { transform: translateY(-3px); opacity: 1; }
 }

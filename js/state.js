@@ -390,6 +390,10 @@ export function createDefaultState() {
     skin: "ivory",
     flightMode: "free",
     dailyBest: {},
+    bestFlow: 1,
+    archesThreaded: 0,
+    swoops: 0,
+    haptics: true,
     upgrades,
   };
 }
@@ -407,6 +411,10 @@ export function loadState() {
       skin: typeof parsed.skin === "string" ? parsed.skin : "ivory",
       flightMode: parsed.flightMode === "daily" ? "daily" : "free",
       dailyBest: parsed.dailyBest && typeof parsed.dailyBest === "object" ? { ...parsed.dailyBest } : {},
+      bestFlow: Number(parsed.bestFlow) > 0 ? Number(parsed.bestFlow) : 1,
+      archesThreaded: Math.max(0, Number(parsed.archesThreaded) || 0),
+      swoops: Math.max(0, Number(parsed.swoops) || 0),
+      haptics: parsed.haptics !== false,
     };
   } catch {
     return def;

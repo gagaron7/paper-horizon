@@ -63,7 +63,11 @@ export class World3D {
     // Vlaštovka + stuhy
     this.planeGroup = new THREE.Group();
     this.planeMeshGroup = new THREE.Group();
+    this.leftWing = new THREE.Group();
+    this.rightWing = new THREE.Group();
+    this.planeMeshGroup.add(this.leftWing, this.rightWing);
     this.planeGroup.add(this.planeMeshGroup);
+    this.wingFlex = 0;
     this.scene.add(this.planeGroup);
     this.currentTier = -1;
     this.setPlaneTier(0);
@@ -362,6 +366,9 @@ export class World3D {
     while (this.planeMeshGroup.children.length > 0) {
       this.planeMeshGroup.remove(this.planeMeshGroup.children[0]);
     }
+    this.leftWing = new THREE.Group();
+    this.rightWing = new THREE.Group();
+    this.planeMeshGroup.add(this.leftWing, this.rightWing);
 
     // Barevná paleta podle evolučního tieru
     const palettes = [
@@ -418,8 +425,8 @@ export class World3D {
     const rightTip = [span, 0.14, len * 0.44];
 
     // Horní plochy křídel
-    this.planeMeshGroup.add(makeTri(nose, leftTip, leftInner, wingMat));
-    this.planeMeshGroup.add(makeTri(nose, rightInner, rightTip, wingMat));
+    this.leftWing.add(makeTri(nose, leftTip, leftInner, wingMat));
+    this.rightWing.add(makeTri(nose, rightInner, rightTip, wingMat));
 
     // Středový záhyb (kýl)
     this.planeMeshGroup.add(makeTri(nose, leftInner, keelBot, shadeMat));
@@ -441,7 +448,7 @@ export class World3D {
 
     // Tier 2+: zvednuté origami winglety na špičkách křídel
     if (tierIndex >= 2) {
-      this.planeMeshGroup.add(
+      this.leftWing.add(
         makeTri(
           [-span * 0.78, 0.11, len * 0.1],
           leftTip,
@@ -449,7 +456,7 @@ export class World3D {
           trimMat
         )
       );
-      this.planeMeshGroup.add(
+      this.rightWing.add(
         makeTri(
           [span * 0.78, 0.11, len * 0.1],
           [span * 1.12, 0.48, len * 0.5],
@@ -975,17 +982,29 @@ export class World3D {
     right.position.set(halfGap, archHeight * 0.5, 0);
     g.add(left, right);
 
-    // Sculpted 3-segment stone arch span + keystone
-    const leftSpan = new THREE.Mesh(new THREE.BoxGeometry(halfGap * 0.92, 2.4, 3.2), sandstoneMat);
-    leftSpan.position.set(-halfGap * 0.52, archHeight + 0.5, 0);
-    leftSpan.rotation.z = 0.22;
-    const rightSpan = new THREE.Mesh(new THREE.BoxGeometry(halfGap * 0.92, 2.4, 3.2), sandstoneMat);
-    rightSpan.position.set(halfGap * 0.52, archHeight + 0.5, 0);
-    rightSpan.rotation.z = -0.22;
-    const keystone = new THREE.Mesh(new THREE.OctahedronGeometry(2.1, 0), trimMat);
-    keystone.scale.set(1.25, 0.9, 1.0);
-    keystone.position.set(0, archHeight + 1.55, 0);
-    g.add(leftSpan, rightSpan, keystone);
+    // Curved sandstone vault: 7 voussoirs along a semicircle.
+    // Inner curve springs from the pillar tops and crowns near archHeight + 1.
+    const segments = 7;
+    const innerR = halfGap - 0.15;
+    const outerR = halfGap + 2.15;
+    const midR = (innerR + outerR) * 0.5;
+    const thickness = outerR - innerR;
+    const springY = archHeight - innerR + 1.0;
+    const segLen = (Math.PI * midR) / segments + 0.35;
+    for (let i = 0; i < segments; i++) {
+      const a = Math.PI - ((i + 0.5) / segments) * Math.PI;
+      const block = new THREE.Mesh(
+        new THREE.BoxGeometry(segLen, thickness, 3.1),
+        i === 3 ? trimMat : sandstoneMat
+      );
+      block.position.set(Math.cos(a) * midR, springY + Math.sin(a) * midR, 0);
+      block.rotation.z = a - Math.PI / 2;
+      g.add(block);
+    }
+    // Slightly proud keystone at the crown
+    const keystone = new THREE.Mesh(new THREE.BoxGeometry(1.5, thickness + 0.7, 3.4), trimMat);
+    keystone.position.set(0, springY + midR + 0.25, 0);
+    g.add(keystone);
 
     // Subtle warm wind shimmer inside arch opening
     const shimmer = new THREE.Mesh(
@@ -1514,6 +1533,66 @@ export class World3D {
     }
 
     this.updateBursts(dt);
+  }
+
+
+  setWingFlex(amount) {
+    const target = Math.max(0, Math.min(1, amount));
+    this.wingFlex += (target - this.wingFlex) * 0.18;
+    const bend = this.wingFlex * 0.22;
+    if (this.leftWing) this.leftWing.rotation.z = -bend;
+    if (this.rightWing) this.rightWing.rotation.z = bend;
+  }
+
+  _buildGustStreaks() {
+    this.gustStreaks = [];
+    const mat = new THREE.LineBasicMaterial({ color: 0xF4FBFF, transparent: true, opacity: 0 });
+    for (let i = 0; i < 18; i++) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(6), 3));
+      const line = new THREE.Line(geo, mat.clone());
+      line.frustumCulled = false;
+      line.visible = false;
+      this.scene.add(line);
+      this.gustStreaks.push({ line, ox: 0, oy: 0, oz: 0, seeded: false });
+    }
+  }
+
+  updateGustStreaks(active, planePos, dt) {
+    if (!this.gustStreaks) this._buildGustStreaks();
+    for (const st of this.gustStreaks) {
+      if (!active) {
+        st.line.visible = false;
+        st.seeded = false;
+        continue;
+      }
+      if (!st.seeded) {
+        st.ox = (Math.random() - 0.5) * 16;
+        st.oy = (Math.random() - 0.35) * 8;
+        st.oz = -4 - Math.random() * 18;
+        st.seeded = true;
+      }
+      st.oz += dt * 28;
+      if (st.oz > 8) {
+        st.oz = -16 - Math.random() * 8;
+        st.ox = (Math.random() - 0.5) * 16;
+        st.oy = (Math.random() - 0.35) * 8;
+      }
+      const x = planePos.x + st.ox;
+      const y = planePos.y + st.oy;
+      const z = planePos.z + st.oz;
+      const pos = st.line.geometry.attributes.position.array;
+      pos[0] = x; pos[1] = y; pos[2] = z;
+      pos[3] = x + 0.55; pos[4] = y - 0.35; pos[5] = z + 2.4;
+      st.line.geometry.attributes.position.needsUpdate = true;
+      st.line.material.opacity = 0.55;
+      st.line.visible = true;
+    }
+  }
+
+  spawnLandingPuff(pos) {
+    this.spawnBurst(pos, 0xFFF6E4, 12);
+    this.spawnBurst(pos, 0xE7D3B0, 8);
   }
 
   render() {

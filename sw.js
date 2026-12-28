@@ -1,4 +1,4 @@
-const CACHE = "paper-horizon-v2.1";
+const CACHE = "paper-horizon-v2.2";
 const ASSETS = [
   "./",
   "./index.html",
