@@ -15,6 +15,11 @@ import {
   isSkinUnlocked,
   getSkinById,
   getNextMilestone,
+  getTodayKey,
+  dateKeyToSeed,
+  createSeededRng,
+  getDailyBest,
+  setDailyBest,
 } from "./state.js";
 import { World3D, getGroundHeight } from "./world.js";
 
@@ -59,6 +64,9 @@ const ui = {
   touchFinger: $("touch-finger"),
 
   stallBanner: $("stall-banner"),
+  flowPill: $("flow-pill"),
+  flowMult: $("flow-mult"),
+  flowBarFill: $("flow-bar-fill"),
   comboPill: $("combo-pill"),
   comboText: $("combo-text"),
   toastFeed: $("toast-feed"),
@@ -76,6 +84,10 @@ const ui = {
   screenTitle: $("screen-title"),
   titlePlaneName: $("title-plane-name"),
   titleBiomesCount: $("title-biomes-count"),
+  btnModeFree: $("btn-mode-free"),
+  btnModeDaily: $("btn-mode-daily"),
+  dailyMeta: $("daily-meta"),
+  dailyBestVal: $("daily-best-val"),
   btnLaunch: $("btn-launch"),
   btnOpenTree: $("btn-open-tree"),
   treeAffordDot: $("tree-afford-dot"),
@@ -152,6 +164,13 @@ const flight = {
   prevY: 13.8,
   slipstreamsHit: 0,
   pillowsHit: 0,
+  flowLevel: 0,
+  flowTimer: 0,
+  maxFlow: 1,
+  swoopArmTimer: 0,
+  swoopCd: 0,
+  swoopsHit: 0,
+  archesThreaded: 0,
 };
 
 const FLIGHT_OBJECTIVES = [
@@ -231,6 +250,28 @@ function showToast(text, gold = false) {
   }, 1300);
 }
 
+
+const FLOW_WINDOW = 4.5;
+function getFlowMultiplier() {
+  return 1 + flight.flowLevel * 0.5;
+}
+
+let flowPopTimer = null;
+function bumpFlow(playChime = true) {
+  flight.flowLevel = Math.min(4, flight.flowLevel + 1);
+  flight.flowTimer = FLOW_WINDOW;
+  const mult = getFlowMultiplier();
+  flight.maxFlow = Math.max(flight.maxFlow, mult);
+  ui.flowMult.textContent = `×${mult.toFixed(1)}`;
+  ui.flowBarFill.style.width = "100%";
+  ui.flowPill.classList.remove("hidden");
+  ui.flowPill.classList.add("pop");
+  clearTimeout(flowPopTimer);
+  flowPopTimer = setTimeout(() => ui.flowPill.classList.remove("pop"), 180);
+  if (playChime) sound.playFlowChime(flight.flowLevel);
+  return mult;
+}
+
 function syncHeaderAndTitle() {
   const tier = getPlaneTier(state);
   const skin = getSkinById(state.skin);
@@ -240,7 +281,19 @@ function syncHeaderAndTitle() {
 
   ui.hudCrystals.textContent = Math.floor(state.crystals);
   if (ui.treeCrystalsVal) ui.treeCrystalsVal.textContent = Math.floor(state.crystals);
-  ui.hudBestVal.textContent = `${Math.floor(state.bestDist)} m`;
+  const isDaily = state.flightMode === "daily";
+  const dailyBest = getDailyBest(state);
+  ui.hudBestVal.textContent = `${Math.floor(isDaily ? dailyBest : state.bestDist)} m`;
+  if (ui.btnModeFree && ui.btnModeDaily) {
+    ui.btnModeFree.classList.toggle("active", !isDaily);
+    ui.btnModeFree.setAttribute("aria-selected", String(!isDaily));
+    ui.btnModeDaily.classList.toggle("active", isDaily);
+    ui.btnModeDaily.setAttribute("aria-selected", String(isDaily));
+  }
+  if (ui.dailyMeta && ui.dailyBestVal) {
+    ui.dailyMeta.classList.toggle("hidden", !isDaily);
+    ui.dailyBestVal.textContent = `${Math.floor(dailyBest)} m`;
+  }
   ui.titlePlaneName.textContent = tier.name;
   ui.treeTierLabel.textContent = tier.name;
   ui.titleBiomesCount.textContent = `${Math.min(BIOMES.length, state.maxBiome + 1)} / ${BIOMES.length}`;
@@ -260,6 +313,8 @@ function setBiomeUI(biome) {
 }
 
 function resetPlaneOnRamp() {
+  const isDaily = state.flightMode === "daily";
+  world.setRng(isDaily ? createSeededRng(dateKeyToSeed(getTodayKey())) : Math.random);
   world.clearDynamicWorld();
   flight.pos.set(0, 13.7, 2);
   flight.speed = 0;
@@ -290,9 +345,18 @@ function resetPlaneOnRamp() {
   flight.prevY = flight.pos.y;
   flight.slipstreamsHit = 0;
   flight.pillowsHit = 0;
+  flight.flowLevel = 0;
+  flight.flowTimer = 0;
+  flight.maxFlow = 1;
+  flight.swoopArmTimer = 0;
+  flight.swoopCd = 0;
+  flight.swoopsHit = 0;
+  flight.archesThreaded = 0;
   ui.objectivePill.classList.remove("done");
+  ui.flowPill.classList.add("hidden");
 
-  world.setRecordBanner(state.bestDist);
+  const activeBest = isDaily ? getDailyBest(state) : state.bestDist;
+  world.setRecordBanner(activeBest);
   world.planeGroup.position.copy(flight.pos);
   world.planeGroup.rotation.set(flight.pitch, 0, 0);
   world.resetTrails(flight.pos);
@@ -321,6 +385,7 @@ function setMode(nextMode) {
   if (!inAir) {
     ui.stallBanner.classList.add("hidden");
     ui.comboPill.classList.add("hidden");
+    ui.flowPill.classList.add("hidden");
     sound.updateWind(0, false);
   }
 }
@@ -413,7 +478,9 @@ function finishFlight(reasonText, crashed) {
   const distInt = Math.max(1, Math.floor(flight.dist));
   const distReward = Math.round(distInt * 0.095 * params.crystalMult);
   const totalEarned = Math.max(4, Math.round(flight.crystalsRun + distReward));
+  const isDaily = state.flightMode === "daily";
   const isNewRecord = distInt > state.bestDist;
+  const isNewDaily = isDaily ? setDailyBest(state, distInt) : false;
 
   state.crystals += totalEarned;
   state.flights += 1;
@@ -422,8 +489,10 @@ function finishFlight(reasonText, crashed) {
   saveState(state);
   syncHeaderAndTitle();
 
-  ui.sumReason.textContent = reasonText;
-  ui.sumNewRecord.classList.toggle("hidden", !isNewRecord);
+  ui.sumReason.textContent = isDaily ? `Daily Wind · ${reasonText}` : reasonText;
+  const showRec = isDaily ? isNewDaily : isNewRecord;
+  ui.sumNewRecord.textContent = isDaily ? "DAILY RECORD" : "NEW RECORD";
+  ui.sumNewRecord.classList.toggle("hidden", !showRec);
   ui.sumDistVal.textContent = distInt;
   ui.sumBiomeReached.textContent = BIOMES[flight.currentBiomeId].name;
   ui.sumEarned.textContent = `+${totalEarned}`;
@@ -689,6 +758,17 @@ ui.btnCloseTree.addEventListener("click", () => {
 });
 ui.btnBuyNode.addEventListener("click", () => buyNode(selectedNodeId));
 
+function setFlightMode(next) {
+  if (state.flightMode === next) return;
+  state.flightMode = next;
+  saveState(state);
+  sound.playFold();
+  syncHeaderAndTitle();
+  if (mode === "title") resetPlaneOnRamp();
+}
+if (ui.btnModeFree) ui.btnModeFree.addEventListener("click", () => setFlightMode("free"));
+if (ui.btnModeDaily) ui.btnModeDaily.addEventListener("click", () => setFlightMode("daily"));
+
 ui.btnMute.addEventListener("click", () => {
   state.muted = !state.muted;
   sound.setMuted(state.muted);
@@ -774,6 +854,46 @@ function stepFlight(dt) {
     }
   }
 
+  if (flight.flowLevel > 0) {
+    flight.flowTimer -= dt;
+    if (flight.flowTimer <= 0) {
+      flight.flowLevel = 0;
+      flight.flowTimer = 0;
+      ui.flowPill.classList.add("hidden");
+    } else {
+      ui.flowBarFill.style.width = `${Math.max(0, (flight.flowTimer / FLOW_WINDOW) * 100).toFixed(1)}%`;
+    }
+  }
+
+  // Swoop Boost detection: dive for speed, then pull up cleanly low over terrain
+  const groundNow = getGroundHeight(flight.pos.x, flight.pos.z);
+  const altNow = flight.pos.y - groundNow;
+  flight.swoopCd = Math.max(0, flight.swoopCd - dt);
+  flight.swoopArmTimer = Math.max(0, flight.swoopArmTimer - dt);
+  if (flight.pitch < -0.22 && flight.speed > 24 && altNow < 13) {
+    flight.swoopArmTimer = 1.25;
+  }
+  if (
+    flight.swoopArmTimer > 0 &&
+    flight.swoopCd <= 0 &&
+    altNow > 1.0 &&
+    altNow < 7.8 &&
+    flight.pitch > 0.02 &&
+    flight.vy > -1.8
+  ) {
+    flight.swoopArmTimer = 0;
+    flight.swoopCd = 3.2;
+    flight.swoopsHit += 1;
+    flight.speed = Math.min(params.maxSpeed, flight.speed + 6.5);
+    flight.vy = Math.max(flight.vy + 2.2, 3.6);
+    flight.trailBoost = Math.max(flight.trailBoost, 0.85);
+    const mult = bumpFlow(true);
+    const bonus = Math.round(15 * params.crystalMult * mult);
+    flight.crystalsRun += bonus;
+    world.spawnBurst(flight.pos, 0x7AD7F0, 14);
+    showToast(`SWOOP! +${bonus}`, true);
+  }
+
   const biome = getBiomeForDistance(flight.dist);
   if (biome.id !== flight.currentBiomeId) {
     flight.currentBiomeId = biome.id;
@@ -796,7 +916,8 @@ function stepFlight(dt) {
   }
 
   // 1b. Personal Best 3D Flag celebration
-  if (!flight.recordBroken && state.bestDist >= 25 && flight.dist >= state.bestDist) {
+  const flagBest = state.flightMode === "daily" ? getDailyBest(state) : state.bestDist;
+  if (!flight.recordBroken && flagBest >= 25 && flight.dist >= flagBest) {
     flight.recordBroken = true;
     sound.playNewRecord();
     world.spawnBurst(flight.pos, 0xF5BE4F, 18);
@@ -819,7 +940,8 @@ function stepFlight(dt) {
         flight.speed = Math.min(params.maxSpeed, flight.speed + 10 * params.gustPowerMult);
         flight.trailBoost = 1;
         flight.vy = Math.max(flight.vy + 2.6, 3.8);
-        const reward = Math.round((9 + flight.combo * 3) * params.crystalMult * params.draftMult);
+        const fMult = bumpFlow(true);
+        const reward = Math.round((9 + flight.combo * 3) * params.crystalMult * params.draftMult * fMult);
         flight.crystalsRun += reward;
         ui.comboText.textContent = `×${flight.combo}`;
         ui.comboPill.classList.remove("hidden");
@@ -867,7 +989,7 @@ function stepFlight(dt) {
     if (d < 1.85) {
       c.collected = true;
       c.mesh.visible = false;
-      const val = Math.max(1, Math.round(2 * params.crystalMult));
+      const val = Math.max(1, Math.round(2 * params.crystalMult * getFlowMultiplier()));
       flight.crystalsRun += val;
       flight.crystalsPicked += 1;
       sound.playCrystal(Math.max(1, flight.combo));
@@ -887,7 +1009,8 @@ function stepFlight(dt) {
       if (!sl.rewarded) {
         sl.rewarded = true;
         flight.slipstreamsHit += 1;
-        const bonus = Math.round(6 * params.crystalMult);
+        const fMult = bumpFlow(true);
+        const bonus = Math.round(6 * params.crystalMult * fMult);
         flight.crystalsRun += bonus;
         sound.playSlipstream();
         world.spawnBurst(flight.pos, 0xE8F7FF, 12);
@@ -913,7 +1036,8 @@ function stepFlight(dt) {
       flight.speed = Math.min(params.maxSpeed, flight.speed + 2.4);
       flight.pillowsHit += 1;
       flight.trailBoost = Math.max(flight.trailBoost, 0.4);
-      const bonus = Math.round(4 * params.crystalMult);
+      const fMult = bumpFlow(true);
+      const bonus = Math.round(4 * params.crystalMult * fMult);
       flight.crystalsRun += bonus;
       sound.playPillow();
       world.spawnBurst(new THREE.Vector3(flight.pos.x, topY, flight.pos.z), 0xFFFDF8, 14);
@@ -921,6 +1045,32 @@ function stepFlight(dt) {
     }
   }
   flight.prevY = flight.pos.y;
+
+  // 3d. Canyon Stone Arches (ARCH THREAD! +25)
+  for (const sa of world.stoneArches) {
+    const dz = Math.abs(flight.pos.z - sa.z);
+    if (dz > 3.2) continue;
+    const relX = Math.abs(flight.pos.x - sa.x);
+    const relY = flight.pos.y - sa.baseY;
+    const hitPillar = relY < sa.archHeight + 1.2 && Math.abs(relX - sa.halfGap) < 1.7 && dz < 1.7;
+    const hitCrown = relX < sa.halfGap + 1.6 && Math.abs(relY - (sa.archHeight + 1.1)) < 1.65 && dz < 1.7;
+    if (hitPillar || hitCrown) {
+      finishFlight("Stone Arch Hit", true);
+      return;
+    }
+    if (!sa.threaded && relX < sa.halfGap - 1.4 && relY > 1.0 && relY < sa.archHeight - 0.8 && dz < 2.2) {
+      sa.threaded = true;
+      flight.archesThreaded += 1;
+      flight.speed = Math.min(params.maxSpeed, flight.speed + 6.8);
+      flight.vy = Math.max(flight.vy + 1.8, 2.8);
+      flight.trailBoost = Math.max(flight.trailBoost, 0.9);
+      const fMult = bumpFlow(true);
+      const bonus = Math.round(25 * params.crystalMult * fMult);
+      flight.crystalsRun += bonus;
+      world.spawnBurst(flight.pos, 0xF5BE4F, 18);
+      showToast(`ARCH THREAD! +${bonus}`, true);
+    }
+  }
 
   // 4. Obstacles + Close Calls + Arch Gates
   for (const o of world.obstacles) {
@@ -1014,7 +1164,8 @@ function stepFlight(dt) {
 function awardNearMiss(label) {
   flight.nearMisses += 1;
   flight.speed = Math.min(54, flight.speed + params.nearMissBoost);
-  const bonus = Math.round(params.nearMissReward * params.crystalMult);
+  const fMult = bumpFlow(true);
+  const bonus = Math.round(params.nearMissReward * params.crystalMult * fMult);
   flight.crystalsRun += bonus;
   flight.shake = 0.16;
   sound.playNearMiss();
@@ -1109,6 +1260,18 @@ window.__PO_GAME__ = {
     world.ensureSpawnedAhead(flight.pos.z, params.ringChance);
   },
   debugPillows: () => world.pillows.map((p) => ({ x: p.x, y: p.y, z: p.z, top: p.top })),
+  debugStoneArches: () => world.stoneArches.map((a) => ({ x: a.x, y: a.baseY, z: a.z, halfGap: a.halfGap, archHeight: a.archHeight, threaded: a.threaded })),
+  debugLandmarks: () => world.landmarks.map((l) => l.kind),
+  debugTriggerSwoop: () => {
+    const gy = getGroundHeight(flight.pos.x, flight.pos.z);
+    flight.pos.y = gy + 4.5;
+    flight.speed = 32;
+    flight.pitch = 0.08;
+    flight.vy = 0.5;
+    flight.swoopArmTimer = 1.0;
+    flight.swoopCd = 0;
+  },
+  debugFlow: () => ({ level: flight.flowLevel, mult: getFlowMultiplier(), timer: flight.flowTimer, maxFlow: flight.maxFlow, swoops: flight.swoopsHit, arches: flight.archesThreaded }),
   debugPlace: (x, y, z, vy) => {
     flight.pos.set(x, y, z);
     flight.prevY = y + 1.2;

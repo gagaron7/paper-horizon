@@ -330,6 +330,54 @@ export function getNextMilestone(bestDist) {
   };
 }
 
+
+export function getTodayKey() {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+export function dateKeyToSeed(key) {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h || 1337;
+}
+
+export function createSeededRng(seed) {
+  let a = (seed >>> 0) || 1;
+  return function rng() {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function getDailyBest(state, key = getTodayKey()) {
+  if (!state.dailyBest || typeof state.dailyBest !== "object") return 0;
+  return Number(state.dailyBest[key] || 0);
+}
+
+export function setDailyBest(state, dist, key = getTodayKey()) {
+  if (!state.dailyBest || typeof state.dailyBest !== "object") state.dailyBest = {};
+  const prev = Number(state.dailyBest[key] || 0);
+  if (dist > prev) {
+    state.dailyBest[key] = dist;
+    // Keep only recent 14 daily records
+    const keys = Object.keys(state.dailyBest).sort();
+    while (keys.length > 14) {
+      delete state.dailyBest[keys.shift()];
+    }
+    return true;
+  }
+  return false;
+}
+
 export function createDefaultState() {
   const upgrades = {};
   for (const n of UPGRADE_NODES) upgrades[n.id] = 0;
@@ -340,6 +388,8 @@ export function createDefaultState() {
     maxBiome: 0,
     muted: false,
     skin: "ivory",
+    flightMode: "free",
+    dailyBest: {},
     upgrades,
   };
 }
@@ -355,6 +405,8 @@ export function loadState() {
       ...parsed,
       upgrades: { ...def.upgrades, ...(parsed.upgrades || {}) },
       skin: typeof parsed.skin === "string" ? parsed.skin : "ivory",
+      flightMode: parsed.flightMode === "daily" ? "daily" : "free",
+      dailyBest: parsed.dailyBest && typeof parsed.dailyBest === "object" ? { ...parsed.dailyBest } : {},
     };
   } catch {
     return def;

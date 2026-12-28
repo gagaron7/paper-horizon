@@ -248,6 +248,30 @@ export class SoundEngine {
     osc.stop(now + 0.3);
   }
 
+
+  playFlowChime(level = 1) {
+    if (!this.ensure()) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const scale = [523.25, 659.25, 783.99, 987.77, 1174.66];
+    const base = scale[Math.min(scale.length - 1, Math.max(0, level))];
+    const chord = [base, base * 1.25];
+    chord.forEach((hz, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = i === 0 ? "triangle" : "sine";
+      const t = now + i * 0.045;
+      osc.frequency.setValueAtTime(hz, t);
+      g.gain.setValueAtTime(0.0008, t);
+      g.gain.linearRampToValueAtTime(i === 0 ? 0.095 : 0.06, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.34);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.36);
+    });
+  }
+
   playLand(crashed) {
     if (!this.ensure()) return;
     const ctx = this.ctx;

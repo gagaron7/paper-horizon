@@ -79,7 +79,10 @@ export class World3D {
     this.crystals = [];
     this.slipstreams = [];
     this.pillows = [];
+    this.landmarks = [];
+    this.stoneArches = [];
     this.recordBanner = null;
+    this._rng = Math.random;
     this.trailIntensity = 0.28;
     this.currentSkin = "ivory";
     this.nextSpawnZ = -48;
@@ -164,6 +167,14 @@ export class World3D {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
+  }
+
+  setRng(fn) {
+    this._rng = typeof fn === "function" ? fn : Math.random;
+  }
+
+  _rand() {
+    return this._rng();
   }
 
   _buildSky() {
@@ -658,6 +669,8 @@ export class World3D {
     removeAll(this.crystals);
     removeAll(this.slipstreams);
     removeAll(this.pillows);
+    removeAll(this.landmarks);
+    removeAll(this.stoneArches);
     if (this.recordBanner) {
       this.scene.remove(this.recordBanner);
       this.recordBanner = null;
@@ -721,7 +734,7 @@ export class World3D {
   }
 
   _spawnDraftGate(z) {
-    const x = (Math.random() - 0.5) * 16;
+    const x = (this._rand() - 0.5) * 16;
     const gy = getGroundHeight(x, z);
     const halfGap = 4.3;
     const gateH = 24;
@@ -767,16 +780,16 @@ export class World3D {
       this._spawnWave(this.nextSpawnZ, ringChance);
       const dist = Math.max(0, -this.nextSpawnZ);
       // Mírné zhušťování v pozdějších biomech
-      const gap = Math.max(34, 48 - dist * 0.006) + Math.random() * 12;
+      const gap = Math.max(34, 48 - dist * 0.006) + this._rand() * 12;
       this.nextSpawnZ -= gap;
     }
   }
 
   _spawnSlipstream(z) {
-    const x = (Math.random() - 0.5) * 16;
+    const x = (this._rand() - 0.5) * 16;
     const groundY = getGroundHeight(x, z);
-    const y = Math.max(groundY + 8.5, 11 + Math.random() * 12);
-    const length = 34 + Math.random() * 10;
+    const y = Math.max(groundY + 8.5, 11 + this._rand() * 12);
+    const length = 34 + this._rand() * 10;
     const width = 4.6;
     const segs = 22;
     const positions = new Float32Array((segs + 1) * 2 * 3);
@@ -808,7 +821,7 @@ export class World3D {
       z,
       length,
       width,
-      phase: Math.random() * Math.PI * 2,
+      phase: this._rand() * Math.PI * 2,
       rewarded: false,
       inside: false,
     };
@@ -836,9 +849,9 @@ export class World3D {
   }
 
   _spawnPillow(z) {
-    const x = (Math.random() - 0.5) * 18;
+    const x = (this._rand() - 0.5) * 18;
     const groundY = getGroundHeight(x, z);
-    const y = Math.max(groundY + 10, 14 + Math.random() * 10);
+    const y = Math.max(groundY + 10, 14 + this._rand() * 10);
     const g = new THREE.Group();
     const mat = new THREE.MeshStandardMaterial({
       color: 0xFFFDF8,
@@ -873,9 +886,233 @@ export class World3D {
       radius: 4.6,
       top: 1.55,
       cool: 0,
-      phase: Math.random() * Math.PI * 2,
+      phase: this._rand() * Math.PI * 2,
       squash: 0,
     });
+  }
+
+  _spawnHillsideWindmill(z) {
+    const side = this._rand() < 0.5 ? -1 : 1;
+    const x = side * (22 + this._rand() * 9);
+    const groundY = getGroundHeight(x, z);
+    const g = new THREE.Group();
+
+    const tower = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.05, 1.85, 13.5, 6),
+      this._sharedMat.stone
+    );
+    tower.position.y = 6.75;
+    g.add(tower);
+
+    const roof = new THREE.Mesh(
+      new THREE.ConeGeometry(1.45, 2.8, 6),
+      this._sharedMat.terra
+    );
+    roof.position.y = 14.8;
+    g.add(roof);
+
+    const rotor = new THREE.Group();
+    rotor.position.set(0, 12.1, 1.35);
+    const hub = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.45, 0.45, 0.5, 8),
+      this._sharedMat.darkInk
+    );
+    hub.rotation.x = Math.PI / 2;
+    rotor.add(hub);
+
+    const sailMat = new THREE.MeshStandardMaterial({
+      color: 0xFFFDF8,
+      roughness: 0.55,
+      flatShading: true,
+      side: THREE.DoubleSide,
+    });
+    for (let b = 0; b < 4; b++) {
+      const arm = new THREE.Group();
+      arm.rotation.z = (b * Math.PI) / 2;
+      const spar = new THREE.Mesh(new THREE.BoxGeometry(0.22, 5.2, 0.12), this._sharedMat.terra);
+      spar.position.y = 2.6;
+      const sail = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 3.8), sailMat);
+      sail.position.set(0.55, 3.1, 0.04);
+      arm.add(spar, sail);
+      rotor.add(arm);
+    }
+    g.add(rotor);
+
+    g.position.set(x, groundY - 0.8, z);
+    g.rotation.y = side > 0 ? -0.35 : 0.35;
+    this.scene.add(g);
+    this.landmarks.push({
+      kind: "windmill",
+      mesh: g,
+      rotor,
+      z,
+      speed: 1.15 + this._rand() * 0.55,
+    });
+  }
+
+  _spawnStoneArch(z) {
+    const x = (this._rand() - 0.5) * 12;
+    const groundY = getGroundHeight(x, z);
+    const halfGap = 6.2;
+    const archHeight = 18.5;
+    const g = new THREE.Group();
+
+    const sandstoneMat = new THREE.MeshStandardMaterial({
+      color: 0xC46542,
+      roughness: 0.82,
+      flatShading: true,
+    });
+    const trimMat = new THREE.MeshStandardMaterial({
+      color: 0xE6A168,
+      roughness: 0.72,
+      flatShading: true,
+    });
+
+    const pillarGeo = new THREE.CylinderGeometry(1.45, 2.35, archHeight, 6);
+    const left = new THREE.Mesh(pillarGeo, sandstoneMat);
+    left.position.set(-halfGap, archHeight * 0.5, 0);
+    const right = new THREE.Mesh(pillarGeo, sandstoneMat);
+    right.position.set(halfGap, archHeight * 0.5, 0);
+    g.add(left, right);
+
+    // Sculpted 3-segment stone arch span + keystone
+    const leftSpan = new THREE.Mesh(new THREE.BoxGeometry(halfGap * 0.92, 2.4, 3.2), sandstoneMat);
+    leftSpan.position.set(-halfGap * 0.52, archHeight + 0.5, 0);
+    leftSpan.rotation.z = 0.22;
+    const rightSpan = new THREE.Mesh(new THREE.BoxGeometry(halfGap * 0.92, 2.4, 3.2), sandstoneMat);
+    rightSpan.position.set(halfGap * 0.52, archHeight + 0.5, 0);
+    rightSpan.rotation.z = -0.22;
+    const keystone = new THREE.Mesh(new THREE.OctahedronGeometry(2.1, 0), trimMat);
+    keystone.scale.set(1.25, 0.9, 1.0);
+    keystone.position.set(0, archHeight + 1.55, 0);
+    g.add(leftSpan, rightSpan, keystone);
+
+    // Subtle warm wind shimmer inside arch opening
+    const shimmer = new THREE.Mesh(
+      new THREE.PlaneGeometry(halfGap * 1.65, 0.32),
+      new THREE.MeshBasicMaterial({
+        color: 0xFFE6B0,
+        transparent: true,
+        opacity: 0.26,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    shimmer.position.set(0, archHeight * 0.62, 0);
+    g.add(shimmer);
+
+    g.position.set(x, groundY - 0.5, z);
+    this.scene.add(g);
+    this.stoneArches.push({
+      mesh: g,
+      x,
+      z,
+      baseY: groundY - 0.5,
+      halfGap,
+      archHeight,
+      threaded: false,
+    });
+  }
+
+  _spawnPaperLanterns(z) {
+    const count = 3;
+    const shellMat = new THREE.MeshStandardMaterial({
+      color: 0xFFF4D6,
+      emissive: 0xF5AE42,
+      emissiveIntensity: 0.72,
+      roughness: 0.45,
+      flatShading: true,
+      transparent: true,
+      opacity: 0.92,
+    });
+    const capMat = this._sharedMat.terra;
+    const bodyGeo = new THREE.OctahedronGeometry(0.95, 0);
+    const capGeo = new THREE.CylinderGeometry(0.38, 0.5, 0.25, 6);
+
+    for (let i = 0; i < count; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const lx = side * (9 + this._rand() * 14);
+      const lz = z - i * 9 - this._rand() * 4;
+      const ly = Math.max(getGroundHeight(lx, lz) + 11, 14 + this._rand() * 15);
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(bodyGeo, shellMat);
+      body.scale.set(0.9, 1.35, 0.9);
+      const topCap = new THREE.Mesh(capGeo, capMat);
+      topCap.position.y = 1.25;
+      const botCap = new THREE.Mesh(capGeo, capMat);
+      botCap.position.y = -1.25;
+      g.add(body, topCap, botCap);
+      g.position.set(lx, ly, lz);
+      this.scene.add(g);
+      this.landmarks.push({
+        kind: "lantern",
+        mesh: g,
+        baseY: ly,
+        z: lz,
+        phase: this._rand() * Math.PI * 2,
+      });
+    }
+  }
+
+  _spawnAuroraRibbon(z) {
+    const x = (this._rand() - 0.5) * 34;
+    const y = 39 + this._rand() * 12;
+    const length = 74 + this._rand() * 28;
+    const height = 7.5 + this._rand() * 3.5;
+    const segs = 20;
+    const positions = new Float32Array((segs + 1) * 2 * 3);
+    const indices = [];
+    for (let i = 0; i < segs; i++) {
+      const a = i * 2;
+      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    geo.setIndex(indices);
+    const colors = [0x58F2C6, 0x8C7BFF, 0xF5C469];
+    const color = colors[Math.floor(this._rand() * colors.length)];
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.24,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.frustumCulled = false;
+    mesh.position.set(x, y, z);
+    this.scene.add(mesh);
+    const aurora = {
+      kind: "aurora",
+      mesh,
+      positions,
+      segs,
+      z,
+      length,
+      height,
+      phase: this._rand() * Math.PI * 2,
+    };
+    this._shapeAurora(aurora, 0);
+    this.landmarks.push(aurora);
+  }
+
+  _shapeAurora(a, timeSec) {
+    for (let i = 0; i <= a.segs; i++) {
+      const t = i / a.segs;
+      const zz = -t * a.length;
+      const sway = Math.sin(t * Math.PI * 2.4 + timeSec * 0.9 + a.phase) * 4.2;
+      const lift = Math.cos(t * Math.PI * 1.8 + timeSec * 0.65 + a.phase) * 1.8;
+      const taper = Math.sin(t * Math.PI);
+      const h = a.height * (0.35 + 0.65 * taper);
+      const vi = i * 6;
+      a.positions[vi] = sway;
+      a.positions[vi + 1] = lift;
+      a.positions[vi + 2] = zz;
+      a.positions[vi + 3] = sway + Math.sin(t * 4 + timeSec) * 1.1;
+      a.positions[vi + 4] = lift + h;
+      a.positions[vi + 5] = zz;
+    }
+    a.mesh.geometry.attributes.position.needsUpdate = true;
   }
 
   _spawnWave(z, ringChance) {
@@ -884,7 +1121,7 @@ export class World3D {
 
     // 1. Překážka až od 90 m dál (první úsek je uvítací s prstencem, termikou a krystaly!)
     if (dist >= 90) {
-      const roll = Math.random();
+      const roll = this._rand();
       if (roll < 0.38) {
         this._spawnArch(z, biomeIdx);
       } else if (roll < 0.74) {
@@ -895,8 +1132,8 @@ export class World3D {
     }
 
     // 2. Termický proud (~44 % šance)
-    if (Math.random() < 0.46) {
-      const tx = (Math.random() - 0.5) * 26;
+    if (this._rand() < 0.46) {
+      const tx = (this._rand() - 0.5) * 26;
       const groundY = getGroundHeight(tx, z - 12);
       const g = new THREE.Group();
       const col = new THREE.Mesh(this._sharedGeo.thermalCol, this._sharedMat.thermalCol);
@@ -924,14 +1161,14 @@ export class World3D {
     }
 
     // 2b. Golden Draft Gate (od 110 m dál)
-    if (dist >= 110 && Math.random() < 0.32) {
+    if (dist >= 110 && this._rand() < 0.32) {
       this._spawnDraftGate(z - 26);
     }
 
     // 3. Rychlostní prstenec (na uvítací vlně garantovaný poblíž středu)
-    if (dist < 70 || Math.random() < ringChance) {
-      const rx = dist < 70 ? (Math.random() - 0.5) * 6 : (Math.random() - 0.5) * 22;
-      const ry = Math.max(getGroundHeight(rx, z - 20) + 7.5, 9 + Math.random() * 14);
+    if (dist < 70 || this._rand() < ringChance) {
+      const rx = dist < 70 ? (this._rand() - 0.5) * 6 : (this._rand() - 0.5) * 22;
+      const ry = Math.max(getGroundHeight(rx, z - 20) + 7.5, 9 + this._rand() * 14);
       const g = new THREE.Group();
       g.add(new THREE.Mesh(this._sharedGeo.ring, this._sharedMat.ring));
       g.add(new THREE.Mesh(this._sharedGeo.ringGlow, this._sharedMat.ringGlow));
@@ -941,18 +1178,29 @@ export class World3D {
     }
 
     // Slipstream ribbons, from the opening stretch onward
-    if (dist >= 55 && Math.random() < 0.42) {
+    if (dist >= 55 && this._rand() < 0.42) {
       this._spawnSlipstream(z - 32);
     }
 
+    // Iconic 3D biome landmarks
+    if (biomeIdx === 0 && (dist < 70 || this._rand() < 0.62)) {
+      this._spawnHillsideWindmill(z - 10);
+    } else if (biomeIdx === 1 && this._rand() < 0.68) {
+      this._spawnStoneArch(z - 18);
+    } else if (biomeIdx === 2 && this._rand() < 0.72) {
+      this._spawnPaperLanterns(z - 10);
+    } else if (biomeIdx === 3 && this._rand() < 0.75) {
+      this._spawnAuroraRibbon(z - 14);
+    }
+
     // Bouncy cloud pillows in Cloud Spires and above
-    if (dist >= 760 && Math.random() < 0.62) {
+    if (dist >= 760 && this._rand() < 0.62) {
       this._spawnPillow(z - 16);
     }
 
     // 4. Řada 4 větrných krystalů v ladném oblouku
-    const cx = (Math.random() - 0.5) * 20;
-    const baseCy = Math.max(getGroundHeight(cx, z - 8) + 6, 8 + Math.random() * 13);
+    const cx = (this._rand() - 0.5) * 20;
+    const baseCy = Math.max(getGroundHeight(cx, z - 8) + 6, 8 + this._rand() * 13);
     for (let k = 0; k < 4; k++) {
       const cz = z - 4 - k * 5.2;
       const cy = baseCy + Math.sin((k / 3) * Math.PI) * 2.2;
@@ -964,7 +1212,7 @@ export class World3D {
   }
 
   _spawnArch(z, biomeIdx) {
-    const x = (Math.random() - 0.5) * 14;
+    const x = (this._rand() - 0.5) * 14;
     const groundY = getGroundHeight(x, z);
     const halfGap = 5.4;
     const archHeight = 16.5;
@@ -999,8 +1247,8 @@ export class World3D {
     const count = biomeIdx >= 1 ? 2 : 1;
     for (let i = 0; i < count; i++) {
       const x = count === 2
-        ? (i === 0 ? -9 - Math.random() * 6 : 9 + Math.random() * 6)
-        : (Math.random() - 0.5) * 20;
+        ? (i === 0 ? -9 - this._rand() * 6 : 9 + this._rand() * 6)
+        : (this._rand() - 0.5) * 20;
       const groundY = getGroundHeight(x, z - i * 8);
       const isMill = biomeIdx === 0 || biomeIdx === 2;
       const g = new THREE.Group();
@@ -1056,8 +1304,8 @@ export class World3D {
   }
 
   _spawnBalloon(z, biomeIdx) {
-    const x = (Math.random() - 0.5) * 22;
-    const y = Math.max(getGroundHeight(x, z) + 9, 12 + Math.random() * 14);
+    const x = (this._rand() - 0.5) * 22;
+    const y = Math.max(getGroundHeight(x, z) + 9, 12 + this._rand() * 14);
     const g = new THREE.Group();
     const topMat = biomeIdx === 2 ? this._sharedMat.aero : this._sharedMat.terra;
     const top = new THREE.Mesh(this._sharedGeo.balloonTop, topMat);
@@ -1077,9 +1325,9 @@ export class World3D {
       baseY: y,
       z,
       radius: 2.75,
-      phase: Math.random() * Math.PI * 2,
-      driftAmp: moving ? 4.5 + Math.random() * 3.5 : 0,
-      driftSpeed: moving ? 0.75 + Math.random() * 0.45 : 0,
+      phase: this._rand() * Math.PI * 2,
+      driftAmp: moving ? 4.5 + this._rand() * 3.5 : 0,
+      driftSpeed: moving ? 0.75 + this._rand() * 0.45 : 0,
       nearMissed: false,
     });
   }
@@ -1237,6 +1485,31 @@ export class World3D {
       if (p.z > cullZ) {
         this.scene.remove(p.mesh);
         this.pillows.splice(i, 1);
+      }
+    }
+
+    for (let i = this.landmarks.length - 1; i >= 0; i--) {
+      const lm = this.landmarks[i];
+      if (lm.kind === "windmill" && lm.rotor) {
+        lm.rotor.rotation.z -= dt * lm.speed;
+      } else if (lm.kind === "lantern") {
+        lm.mesh.position.y = lm.baseY + Math.sin(timeSec * 1.4 + lm.phase) * 0.9;
+        lm.mesh.rotation.y += dt * 0.7;
+      } else if (lm.kind === "aurora") {
+        this._shapeAurora(lm, timeSec);
+      }
+      const tailZ = lm.kind === "aurora" ? lm.z - lm.length : lm.z;
+      if (tailZ > cullZ) {
+        this.scene.remove(lm.mesh);
+        this.landmarks.splice(i, 1);
+      }
+    }
+
+    for (let i = this.stoneArches.length - 1; i >= 0; i--) {
+      const sa = this.stoneArches[i];
+      if (sa.z > cullZ) {
+        this.scene.remove(sa.mesh);
+        this.stoneArches.splice(i, 1);
       }
     }
 

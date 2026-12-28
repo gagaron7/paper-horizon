@@ -113,6 +113,13 @@
       <svg class="ic-sm" viewBox="0 0 24 24"><path d="M12 3L22 20H2L12 3ZM11 10V14H13V10H11ZM11 16V18H13V16H11Z" fill="currentColor"/></svg>
       <span>Stall — pitch nose down</span>
     </div>
+    <div id="flow-pill" class="flow-pill hidden">
+      <div class="flow-row">
+        <span class="flow-kicker">FLOW</span>
+        <span id="flow-mult" class="flow-mult">×1.5</span>
+      </div>
+      <div class="flow-bar"><div id="flow-bar-fill" class="flow-bar-fill"></div></div>
+    </div>
     <div id="combo-pill" class="combo-pill hidden">
       <span id="combo-text">×2</span>
     </div>
@@ -154,6 +161,16 @@
     </div>
 
     <div class="title-actions">
+      <div id="mode-toggle" class="mode-toggle" role="tablist" aria-label="Flight Mode">
+        <button id="btn-mode-free" class="mode-seg active" type="button" role="tab" aria-selected="true">Free Flight</button>
+        <button id="btn-mode-daily" class="mode-seg" type="button" role="tab" aria-selected="false">Daily Wind</button>
+      </div>
+      <div id="daily-meta" class="daily-meta hidden">
+        <span class="daily-meta-dot"></span>
+        <span>Daily Best</span>
+        <strong id="daily-best-val">0 m</strong>
+      </div>
+
       <button id="btn-launch" class="cta-launch" type="button">
         <span class="cta-launch-kicker">HOLD &amp; RELEASE</span>
         <span class="cta-launch-main">Launch</span>
