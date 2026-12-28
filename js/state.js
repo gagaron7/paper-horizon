@@ -7,42 +7,54 @@ export const BIOMES = [
     name: "Sunlit Valley",
     startDist: 0,
     dot: "#D96B43",
-    skyTop: 0x6BB7D6,
-    skyHorizon: 0xF7DFB5,
-    fog: 0xF4DDB6,
+    skyTop: 0x4E9FD4,
+    skyHorizon: 0xD9F0FA,
+    fog: 0xD4EAF4,
     terrainA: 0x99B87A,
     terrainB: 0xD8BC83,
     accent: 0xD96B43,
-    sunColor: 0xFFF2CC,
-    ambient: 0xFFE8C8,
+    sunColor: 0xFFF6E4,
+    ambient: 0xE4F2FA,
+    sunDir: [0.38, 0.58, -0.72],
+    sunIntensity: 1.38,
+    hemiIntensity: 1.12,
+    stars: 0,
   },
   {
     id: 1,
     name: "Wind Canyon",
     startDist: 350,
     dot: "#C9563C",
-    skyTop: 0xD87E5B,
-    skyHorizon: 0xF8C595,
-    fog: 0xEFA87D,
+    skyTop: 0xC96545,
+    skyHorizon: 0xF6B56A,
+    fog: 0xE89A62,
     terrainA: 0xC96846,
     terrainB: 0xE29E6B,
     accent: 0xE8A838,
-    sunColor: 0xFFD7A0,
-    ambient: 0xF9C39F,
+    sunColor: 0xFFC078,
+    ambient: 0xF6B888,
+    sunDir: [0.78, 0.26, -0.56],
+    sunIntensity: 1.62,
+    hemiIntensity: 0.92,
+    stars: 0,
   },
   {
     id: 2,
     name: "Cloud Spires",
     startDist: 800,
     dot: "#2F86A6",
-    skyTop: 0x4A9AC4,
-    skyHorizon: 0xE4F4FA,
-    fog: 0xD9EEF7,
+    skyTop: 0x2B8FD4,
+    skyHorizon: 0xC8ECFF,
+    fog: 0xC5E8FA,
     terrainA: 0xDCE7EE,
     terrainB: 0xA8C8DC,
     accent: 0x2F86A6,
-    sunColor: 0xFFFFFF,
-    ambient: 0xD6EEFA,
+    sunColor: 0xF4FBFF,
+    ambient: 0xD2EEFC,
+    sunDir: [0.08, 0.82, -0.56],
+    sunIntensity: 1.78,
+    hemiIntensity: 1.22,
+    stars: 0.12,
   },
   {
     id: 3,
@@ -55,8 +67,12 @@ export const BIOMES = [
     terrainA: 0x3D345C,
     terrainB: 0x784C69,
     accent: 0xF2BA49,
-    sunColor: 0xFFAE5C,
-    ambient: 0x8F6A8C,
+    sunColor: 0xFFB15A,
+    ambient: 0x8A6288,
+    sunDir: [0.62, 0.06, -0.78],
+    sunIntensity: 1.28,
+    hemiIntensity: 0.7,
+    stars: 1,
   },
 ];
 
@@ -269,6 +285,51 @@ export const UPGRADE_NODES = [
   },
 ];
 
+export const PAPER_SKINS = [
+  { id: "ivory", name: "Classic Ivory", unlock: 0, wing: 0xFFFDF8, shade: 0xE6DAC3, trim: 0xD96B43, trail: 0xFFFDF8, swatch: "#F4EFE4" },
+  { id: "crimson", name: "Crane Crimson", unlock: 200, wing: 0xC4473C, shade: 0x8E2E2A, trim: 0xF6D7A8, trail: 0xF0B2A4, swatch: "#C4473C" },
+  { id: "blueprint", name: "Blueprint Cyan", unlock: 450, wing: 0x3E9FCB, shade: 0x1E6E96, trim: 0xE8F7FF, trail: 0xB9E7F6, swatch: "#3E9FCB" },
+  { id: "gold", name: "Origami Gold", unlock: 800, wing: 0xE8B84A, shade: 0xC48A22, trim: 0xFFF4D0, trail: 0xFFE08A, swatch: "#E8B84A" },
+  { id: "indigo", name: "Starlight Indigo", unlock: 1300, wing: 0x3A3F86, shade: 0x24285C, trim: 0xD7DCFF, trail: 0xC5CBFF, swatch: "#3A3F86" },
+];
+
+export function isSkinUnlocked(skin, bestDist) {
+  return (bestDist || 0) >= skin.unlock;
+}
+
+export function getSkinById(id) {
+  return PAPER_SKINS.find((s) => s.id === id) || PAPER_SKINS[0];
+}
+
+export function getNextMilestone(bestDist) {
+  const dist = Math.max(0, bestDist || 0);
+  const items = [];
+  for (const b of BIOMES) {
+    if (b.startDist > 0) items.push({ kind: "biome", name: b.name, at: b.startDist });
+  }
+  for (const s of PAPER_SKINS) {
+    if (s.unlock > 0) items.push({ kind: "skin", name: s.name, at: s.unlock });
+  }
+  items.sort((a, b) => a.at - b.at || (a.kind === "skin" ? -1 : 1));
+  const next = items.find((i) => dist < i.at);
+  if (!next) {
+    return { done: true, kind: "done", name: "All horizons folded", at: dist, remain: 0, progress: 1 };
+  }
+  let from = 0;
+  for (const i of items) {
+    if (i.at <= dist) from = i.at;
+  }
+  const span = Math.max(1, next.at - from);
+  return {
+    done: false,
+    kind: next.kind,
+    name: next.name,
+    at: next.at,
+    remain: Math.max(0, Math.ceil(next.at - dist)),
+    progress: Math.max(0, Math.min(1, (dist - from) / span)),
+  };
+}
+
 export function createDefaultState() {
   const upgrades = {};
   for (const n of UPGRADE_NODES) upgrades[n.id] = 0;
@@ -278,6 +339,7 @@ export function createDefaultState() {
     flights: 0,
     maxBiome: 0,
     muted: false,
+    skin: "ivory",
     upgrades,
   };
 }
@@ -292,6 +354,7 @@ export function loadState() {
       ...def,
       ...parsed,
       upgrades: { ...def.upgrades, ...(parsed.upgrades || {}) },
+      skin: typeof parsed.skin === "string" ? parsed.skin : "ivory",
     };
   } catch {
     return def;

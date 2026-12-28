@@ -77,7 +77,11 @@ export class World3D {
     this.rings = [];
     this.draftGates = [];
     this.crystals = [];
+    this.slipstreams = [];
+    this.pillows = [];
     this.recordBanner = null;
+    this.trailIntensity = 0.28;
+    this.currentSkin = "ivory";
     this.nextSpawnZ = -48;
 
     // Sdílené geometrie pro 60fps výkon
@@ -170,8 +174,10 @@ export class World3D {
       uniforms: {
         topColor: { value: new THREE.Color(BIOMES[0].skyTop) },
         horizonColor: { value: new THREE.Color(BIOMES[0].skyHorizon) },
-        sunDir: { value: new THREE.Vector3(0.24, 0.34, -0.91).normalize() },
-        sunColor: { value: new THREE.Color(0xFFF6D9) },
+        sunDir: { value: new THREE.Vector3(...BIOMES[0].sunDir).normalize() },
+        sunColor: { value: new THREE.Color(BIOMES[0].sunColor) },
+        starAmount: { value: 0 },
+        timeSec: { value: 0 },
       },
       vertexShader: `
         varying vec3 vWorldDir;
@@ -186,7 +192,14 @@ export class World3D {
         uniform vec3 horizonColor;
         uniform vec3 sunDir;
         uniform vec3 sunColor;
+        uniform float starAmount;
+        uniform float timeSec;
         varying vec3 vWorldDir;
+        float hash31(vec3 p) {
+          p = fract(p * 0.3183099 + vec3(0.1, 0.2, 0.3));
+          p *= 17.0;
+          return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+        }
         void main() {
           vec3 d = normalize(vWorldDir);
           float h = clamp(d.y * 1.35 + 0.12, 0.0, 1.0);
@@ -194,6 +207,15 @@ export class World3D {
           float sunDot = max(dot(d, sunDir), 0.0);
           col += sunColor * pow(sunDot, 16.0) * 0.35;
           col += sunColor * smoothstep(0.994, 0.9985, sunDot) * 0.95;
+          if (starAmount > 0.01 && d.y > -0.02) {
+            vec3 cell = floor(d * 78.0);
+            float n = hash31(cell);
+            vec3 f = fract(d * 78.0) - 0.5;
+            float spark = smoothstep(0.978, 0.997, n) * smoothstep(0.38, 0.06, length(f));
+            float twinkle = 0.72 + 0.28 * sin(timeSec * 2.4 + n * 40.0);
+            float fade = smoothstep(-0.02, 0.22, d.y);
+            col += vec3(1.0, 0.95, 0.82) * spark * twinkle * starAmount * fade * 1.35;
+          }
           gl_FragColor = vec4(col, 1.0);
         }
       `,
@@ -320,9 +342,11 @@ export class World3D {
     }
   }
 
-  setPlaneTier(tierIndex) {
-    if (this.currentTier === tierIndex) return;
+  setPlaneTier(tierIndex, skin) {
+    const skinId = skin && skin.id ? skin.id : this.currentSkin || "ivory";
+    if (this.currentTier === tierIndex && this.currentSkin === skinId && this.planeMeshGroup.children.length > 0) return;
     this.currentTier = tierIndex;
+    this.currentSkin = skinId;
 
     while (this.planeMeshGroup.children.length > 0) {
       this.planeMeshGroup.remove(this.planeMeshGroup.children[0]);
@@ -336,7 +360,10 @@ export class World3D {
       { wing: 0xF4FBFF, shade: 0xB8D8E6, trim: 0x2F86A6, trail: 0x7AD7F0 },
       { wing: 0xFFF8E1, shade: 0xE8B954, trim: 0x1E2638, trail: 0xFFD966 },
     ];
-    const pal = palettes[Math.min(palettes.length - 1, tierIndex)];
+    const tierPal = palettes[Math.min(palettes.length - 1, tierIndex)];
+    const pal = skin && skin.id && skin.id !== "ivory"
+      ? { wing: skin.wing, shade: skin.shade, trim: skin.trim, trail: skin.trail }
+      : tierPal;
 
     const wingMat = new THREE.MeshStandardMaterial({
       color: pal.wing,
@@ -441,63 +468,144 @@ export class World3D {
     const edgeMat = new THREE.LineBasicMaterial({ color: 0x2B3448, transparent: true, opacity: 0.42 });
     this.planeMeshGroup.add(new THREE.LineSegments(edgeGeo, edgeMat));
 
+    if (skinId === "blueprint") {
+      const gridMat = new THREE.LineBasicMaterial({ color: 0xE7F6FF, transparent: true, opacity: 0.55 });
+      const gridPts = [];
+      for (let i = 1; i <= 3; i++) {
+        const t = i / 4;
+        gridPts.push(-span * t, 0.09, -len * 0.2 + t * 0.4, -span * t * 0.35, 0.09, len * 0.36);
+        gridPts.push(span * t, 0.09, -len * 0.2 + t * 0.4, span * t * 0.35, 0.09, len * 0.36);
+      }
+      const gridGeo = new THREE.BufferGeometry();
+      gridGeo.setAttribute("position", new THREE.Float32BufferAttribute(gridPts, 3));
+      this.planeMeshGroup.add(new THREE.LineSegments(gridGeo, gridMat));
+    } else if (skinId === "indigo") {
+      const starMat = new THREE.MeshBasicMaterial({ color: 0xF4F1FF });
+      const starGeo = new THREE.OctahedronGeometry(0.07, 0);
+      [[-0.55, 0.1, 0.15], [0.62, 0.1, 0.28], [-0.28, 0.1, 0.55], [0.34, 0.1, -0.15], [0.0, 0.12, 0.42]].forEach((pt) => {
+        const star = new THREE.Mesh(starGeo, starMat);
+        star.position.set(pt[0], pt[1], pt[2]);
+        this.planeMeshGroup.add(star);
+      });
+    } else if (skinId === "crimson" || skinId === "gold") {
+      const bandMat = new THREE.MeshBasicMaterial({
+        color: skinId === "gold" ? 0xFFF6D2 : 0xF8E2C4,
+        transparent: true,
+        opacity: 0.7,
+        side: THREE.DoubleSide,
+      });
+      const band = new THREE.Mesh(new THREE.PlaneGeometry(span * 1.15, 0.12), bandMat);
+      band.rotation.x = -Math.PI / 2;
+      band.position.set(0, 0.1, len * 0.12);
+      this.planeMeshGroup.add(band);
+    }
+
     this.wingSpan = span;
-    if (this.trailMat) {
-      this.trailMat.color.setHex(pal.trail);
+    if (this.trails) {
+      for (const t of this.trails) t.mat.color.setHex(pal.trail);
     }
   }
 
   _buildTrails() {
-    this.trailCount = 34;
-    this.trailMat = new THREE.LineBasicMaterial({
-      color: 0xFFFDF8,
-      transparent: true,
-      opacity: 0.65,
-    });
-    this.trails = [0, 1].map(() => {
-      const positions = new Float32Array(this.trailCount * 3);
+    this.trailCount = 30;
+    this.trails = [];
+    const specs = [
+      { side: -1, lift: 0.16 },
+      { side: -1, lift: -0.05 },
+      { side: 1, lift: 0.16 },
+      { side: 1, lift: -0.05 },
+    ];
+    for (const spec of specs) {
+      const count = this.trailCount;
+      const positions = new Float32Array(count * 2 * 3);
+      const centers = new Float32Array(count * 3);
+      const indices = [];
+      for (let i = 0; i < count - 1; i++) {
+        const a = i * 2;
+        indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-      const line = new THREE.Line(geo, this.trailMat);
-      line.frustumCulled = false;
-      this.scene.add(line);
-      return { line, positions, initialized: false };
-    });
+      geo.setIndex(indices);
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xFFFDF8,
+        transparent: true,
+        opacity: 0.28,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.frustumCulled = false;
+      this.scene.add(mesh);
+      this.trails.push({ mesh, mat, positions, centers, side: spec.side, lift: spec.lift });
+    }
   }
 
   resetTrails(pos) {
     for (const t of this.trails) {
       for (let i = 0; i < this.trailCount; i++) {
-        t.positions[i * 3] = pos.x;
-        t.positions[i * 3 + 1] = pos.y;
-        t.positions[i * 3 + 2] = pos.z;
+        t.centers[i * 3] = pos.x + t.side * 1.3;
+        t.centers[i * 3 + 1] = pos.y + t.lift;
+        t.centers[i * 3 + 2] = pos.z + 1.1;
       }
-      t.line.geometry.attributes.position.needsUpdate = true;
-      t.initialized = true;
+      this._writeRibbon(t, 0.08);
     }
   }
 
-  updateTrails() {
-    const span = (this.wingSpan || 1.45) * 0.94;
-    const offsets = [
-      new THREE.Vector3(-span, 0.14, 1.15),
-      new THREE.Vector3(span, 0.14, 1.15),
-    ];
+  _writeRibbon(t, width) {
+    const count = this.trailCount;
+    for (let i = 0; i < count; i++) {
+      const ix = i * 3;
+      const px = t.centers[ix];
+      const py = t.centers[ix + 1];
+      const pz = t.centers[ix + 2];
+      const j = Math.min(count - 1, i + 1);
+      const k = Math.max(0, i - 1);
+      let dx = t.centers[j * 3] - t.centers[k * 3];
+      let dy = t.centers[j * 3 + 1] - t.centers[k * 3 + 1];
+      let dz = t.centers[j * 3 + 2] - t.centers[k * 3 + 2];
+      const len = Math.hypot(dx, dy, dz) || 1;
+      dx /= len; dy /= len; dz /= len;
+      // Vertical ribbon so the chase camera reads a thin air trail, not a ground sheet.
+      let sx = dy * dz;
+      let sy = -(dx * dx + dz * dz);
+      let sz = dy * dx;
+      const sl = Math.hypot(sx, sy, sz) || 1;
+      sx /= sl; sy /= sl; sz /= sl;
+      if (sy > 0) { sx = -sx; sy = -sy; sz = -sz; }
+      const taper = 1 - i / count;
+      const w = width * (0.45 + 0.55 * taper);
+      const vi = i * 6;
+      t.positions[vi] = px - sx * w;
+      t.positions[vi + 1] = py - sy * w;
+      t.positions[vi + 2] = pz - sz * w;
+      t.positions[vi + 3] = px + sx * w;
+      t.positions[vi + 4] = py + sy * w;
+      t.positions[vi + 5] = pz + sz * w;
+    }
+    t.mesh.geometry.attributes.position.needsUpdate = true;
+  }
+
+  updateTrails(intensity = 0.3) {
+    this.trailIntensity = intensity;
+    const span = (this.wingSpan || 1.45) * 0.96;
     this.planeGroup.updateMatrixWorld(true);
-    offsets.forEach((off, idx) => {
+    const width = 0.07 + intensity * 0.13;
+    for (const t of this.trails) {
+      const off = new THREE.Vector3(t.side * span, 0.12 + t.lift, 1.12);
       const worldPt = off.applyMatrix4(this.planeGroup.matrixWorld);
-      const t = this.trails[idx];
-      // Posun bodů dozadu
       for (let i = this.trailCount - 1; i > 0; i--) {
-        t.positions[i * 3] = t.positions[(i - 1) * 3];
-        t.positions[i * 3 + 1] = t.positions[(i - 1) * 3 + 1];
-        t.positions[i * 3 + 2] = t.positions[(i - 1) * 3 + 2];
+        t.centers[i * 3] = t.centers[(i - 1) * 3];
+        t.centers[i * 3 + 1] = t.centers[(i - 1) * 3 + 1];
+        t.centers[i * 3 + 2] = t.centers[(i - 1) * 3 + 2];
       }
-      t.positions[0] = worldPt.x;
-      t.positions[1] = worldPt.y;
-      t.positions[2] = worldPt.z;
-      t.line.geometry.attributes.position.needsUpdate = true;
-    });
+      t.centers[0] = worldPt.x;
+      t.centers[1] = worldPt.y;
+      t.centers[2] = worldPt.z;
+      this._writeRibbon(t, width);
+      t.mat.opacity = 0.28 + intensity * 0.62;
+      t.mesh.visible = intensity > 0.04;
+    }
   }
 
   _buildParticles() {
@@ -548,6 +656,8 @@ export class World3D {
     removeAll(this.rings);
     removeAll(this.draftGates);
     removeAll(this.crystals);
+    removeAll(this.slipstreams);
+    removeAll(this.pillows);
     if (this.recordBanner) {
       this.scene.remove(this.recordBanner);
       this.recordBanner = null;
@@ -662,6 +772,112 @@ export class World3D {
     }
   }
 
+  _spawnSlipstream(z) {
+    const x = (Math.random() - 0.5) * 16;
+    const groundY = getGroundHeight(x, z);
+    const y = Math.max(groundY + 8.5, 11 + Math.random() * 12);
+    const length = 34 + Math.random() * 10;
+    const width = 4.6;
+    const segs = 22;
+    const positions = new Float32Array((segs + 1) * 2 * 3);
+    const indices = [];
+    for (let i = 0; i < segs; i++) {
+      const a = i * 2;
+      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    geo.setIndex(indices);
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xF4FBFF,
+      transparent: true,
+      opacity: 0.34,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.frustumCulled = false;
+    mesh.position.set(x, y, z);
+    this.scene.add(mesh);
+    const ribbon = {
+      mesh,
+      positions,
+      segs,
+      x,
+      y,
+      z,
+      length,
+      width,
+      phase: Math.random() * Math.PI * 2,
+      rewarded: false,
+      inside: false,
+    };
+    this._shapeSlipstream(ribbon, 0);
+    this.slipstreams.push(ribbon);
+  }
+
+  _shapeSlipstream(r, timeSec) {
+    const half = r.width * 0.5;
+    for (let i = 0; i <= r.segs; i++) {
+      const t = i / r.segs;
+      const zz = -t * r.length;
+      const wave = Math.sin(t * Math.PI * 3.2 + timeSec * 2.6 + r.phase) * 0.55;
+      const lift = Math.sin(t * Math.PI * 2.1 + timeSec * 1.8 + r.phase) * 0.42;
+      const taper = 0.55 + 0.45 * Math.sin(t * Math.PI);
+      const vi = i * 6;
+      r.positions[vi] = -half * taper + wave;
+      r.positions[vi + 1] = lift + 0.18;
+      r.positions[vi + 2] = zz;
+      r.positions[vi + 3] = half * taper + wave;
+      r.positions[vi + 4] = lift - 0.18;
+      r.positions[vi + 5] = zz;
+    }
+    r.mesh.geometry.attributes.position.needsUpdate = true;
+  }
+
+  _spawnPillow(z) {
+    const x = (Math.random() - 0.5) * 18;
+    const groundY = getGroundHeight(x, z);
+    const y = Math.max(groundY + 10, 14 + Math.random() * 10);
+    const g = new THREE.Group();
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0xFFFDF8,
+      emissive: 0xEAF6FF,
+      emissiveIntensity: 0.28,
+      roughness: 0.92,
+      flatShading: true,
+      transparent: true,
+      opacity: 0.94,
+    });
+    const puff = new THREE.IcosahedronGeometry(1, 0);
+    const parts = [
+      [0, 0, 0, 3.4, 1.35, 2.6],
+      [-2.3, -0.15, 0.3, 2.2, 1.05, 1.8],
+      [2.4, -0.1, -0.2, 2.3, 1.1, 1.9],
+      [0.2, 0.55, 0.1, 2.1, 1.15, 1.7],
+    ];
+    for (const [px, py, pz, sx, sy, sz] of parts) {
+      const m = new THREE.Mesh(puff, mat);
+      m.position.set(px, py, pz);
+      m.scale.set(sx, sy, sz);
+      g.add(m);
+    }
+    g.position.set(x, y, z);
+    this.scene.add(g);
+    this.pillows.push({
+      mesh: g,
+      x,
+      y,
+      z,
+      baseY: y,
+      radius: 4.6,
+      top: 1.55,
+      cool: 0,
+      phase: Math.random() * Math.PI * 2,
+      squash: 0,
+    });
+  }
+
   _spawnWave(z, ringChance) {
     const dist = Math.max(0, -z);
     const biomeIdx = dist < 350 ? 0 : dist < 800 ? 1 : dist < 1400 ? 2 : 3;
@@ -722,6 +938,16 @@ export class World3D {
       g.position.set(rx, ry, z - 20);
       this.scene.add(g);
       this.rings.push({ mesh: g, x: rx, y: ry, z: z - 20, hit: false });
+    }
+
+    // Slipstream ribbons, from the opening stretch onward
+    if (dist >= 55 && Math.random() < 0.42) {
+      this._spawnSlipstream(z - 32);
+    }
+
+    // Bouncy cloud pillows in Cloud Spires and above
+    if (dist >= 760 && Math.random() < 0.62) {
+      this._spawnPillow(z - 16);
     }
 
     // 4. Řada 4 větrných krystalů v ladném oblouku
@@ -889,9 +1115,26 @@ export class World3D {
 
     this.skyMat.uniforms.topColor.value.copy(this._colTop);
     this.skyMat.uniforms.horizonColor.value.copy(this._colHor);
+    this.skyMat.uniforms.sunColor.value.copy(this._colSun);
     this.scene.fog.color.copy(this._colFog);
     this.sunLight.color.copy(this._colSun);
     this.hemiLight.color.copy(this._colAmb);
+
+    const dirA = bA.sunDir || [0.38, 0.58, -0.72];
+    const dirB = bB.sunDir || dirA;
+    this.skyMat.uniforms.sunDir.value.set(
+      dirA[0] + (dirB[0] - dirA[0]) * blend,
+      dirA[1] + (dirB[1] - dirA[1]) * blend,
+      dirA[2] + (dirB[2] - dirA[2]) * blend
+    ).normalize();
+    const sd = this.skyMat.uniforms.sunDir.value;
+    this.sunLight.position.set(sd.x * 90, Math.max(8, sd.y * 90), sd.z * 90);
+    this.sunLight.intensity = (bA.sunIntensity ?? 1.45) + ((bB.sunIntensity ?? 1.45) - (bA.sunIntensity ?? 1.45)) * blend;
+    this.hemiLight.intensity = (bA.hemiIntensity ?? 1.05) + ((bB.hemiIntensity ?? 1.05) - (bA.hemiIntensity ?? 1.05)) * blend;
+    const starsA = bA.stars ?? 0;
+    const starsB = bB.stars ?? 0;
+    this.skyMat.uniforms.starAmount.value = starsA + (starsB - starsA) * blend;
+    this.skyMat.uniforms.timeSec.value = timeSec;
 
     // Sky dome sleduje kameru
     this.skyMesh.position.copy(this.camera.position);
@@ -971,6 +1214,29 @@ export class World3D {
       if (c.mesh.position.z > cullZ) {
         this.scene.remove(c.mesh);
         this.crystals.splice(i, 1);
+      }
+    }
+
+    for (let i = this.slipstreams.length - 1; i >= 0; i--) {
+      const sl = this.slipstreams[i];
+      this._shapeSlipstream(sl, timeSec);
+      if (sl.z - sl.length > cullZ) {
+        this.scene.remove(sl.mesh);
+        this.slipstreams.splice(i, 1);
+      }
+    }
+
+    for (let i = this.pillows.length - 1; i >= 0; i--) {
+      const p = this.pillows[i];
+      p.cool = Math.max(0, p.cool - dt);
+      p.squash = Math.max(0, p.squash - dt * 2.4);
+      p.y = p.baseY + Math.sin(timeSec * 1.15 + p.phase) * 0.55;
+      p.mesh.position.y = p.y;
+      const sq = 1 - p.squash * 0.22;
+      p.mesh.scale.set(1 + p.squash * 0.12, sq, 1 + p.squash * 0.08);
+      if (p.z > cullZ) {
+        this.scene.remove(p.mesh);
+        this.pillows.splice(i, 1);
       }
     }
 

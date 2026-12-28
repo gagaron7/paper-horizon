@@ -11,6 +11,10 @@ import {
   canAffordAnyUpgrade,
   getBiomeForDistance,
   computeFlightParams,
+  PAPER_SKINS,
+  isSkinUnlocked,
+  getSkinById,
+  getNextMilestone,
 } from "./state.js";
 import { World3D, getGroundHeight } from "./world.js";
 
@@ -101,6 +105,11 @@ const ui = {
   detailStat: $("detail-stat"),
   btnBuyNode: $("btn-buy-node"),
   buyCost: $("buy-cost"),
+  skinList: $("skin-list"),
+  skinCurrentName: $("skin-current-name"),
+  sumMilestoneName: $("sum-ms-name"),
+  sumMilestoneRemain: $("sum-ms-remain"),
+  sumMilestoneFill: $("sum-ms-fill"),
 };
 
 const state = loadState();
@@ -139,6 +148,10 @@ const flight = {
   crystalsPicked: 0,
   objIndex: 0,
   objDoneFlash: 0,
+  trailBoost: 0,
+  prevY: 13.8,
+  slipstreamsHit: 0,
+  pillowsHit: 0,
 };
 
 const FLIGHT_OBJECTIVES = [
@@ -220,7 +233,9 @@ function showToast(text, gold = false) {
 
 function syncHeaderAndTitle() {
   const tier = getPlaneTier(state);
-  world.setPlaneTier(tier.index);
+  const skin = getSkinById(state.skin);
+  if (!isSkinUnlocked(skin, state.bestDist)) state.skin = "ivory";
+  world.setPlaneTier(tier.index, getSkinById(state.skin));
   params = computeFlightParams(state);
 
   ui.hudCrystals.textContent = Math.floor(state.crystals);
@@ -271,6 +286,10 @@ function resetPlaneOnRamp() {
   flight.crystalsPicked = 0;
   flight.objIndex = state.flights % 3;
   flight.objDoneFlash = 0;
+  flight.trailBoost = 0;
+  flight.prevY = flight.pos.y;
+  flight.slipstreamsHit = 0;
+  flight.pillowsHit = 0;
   ui.objectivePill.classList.remove("done");
 
   world.setRecordBanner(state.bestDist);
@@ -286,6 +305,7 @@ function setMode(nextMode) {
   ui.screenTitle.classList.toggle("hidden", mode !== "title");
   ui.screenSummary.classList.toggle("hidden", mode !== "summary");
   ui.screenTree.classList.toggle("hidden", mode !== "tree");
+  document.getElementById("hud-top").classList.toggle("hidden", mode === "tree");
   ui.launchArcWrap.classList.toggle("hidden", mode !== "charging");
 
   const inAir = mode === "flying";
@@ -409,8 +429,47 @@ function finishFlight(reasonText, crashed) {
   ui.sumEarned.textContent = `+${totalEarned}`;
   ui.sumRings.textContent = flight.ringsHit;
   ui.sumNearMiss.textContent = flight.nearMisses;
+  renderMilestone();
 
   setMode("summary");
+}
+
+function renderMilestone() {
+  const ms = getNextMilestone(state.bestDist);
+  if (ms.done) {
+    ui.sumMilestoneName.textContent = ms.name;
+    ui.sumMilestoneRemain.textContent = "Done";
+    ui.sumMilestoneFill.style.width = "100%";
+    return;
+  }
+  ui.sumMilestoneName.textContent = ms.name;
+  ui.sumMilestoneRemain.textContent = `${ms.remain} m`;
+  ui.sumMilestoneFill.style.width = `${Math.round(ms.progress * 100)}%`;
+}
+
+function renderSkins() {
+  if (!ui.skinList) return;
+  const current = getSkinById(state.skin);
+  ui.skinCurrentName.textContent = current.name;
+  ui.skinList.innerHTML = "";
+  for (const skin of PAPER_SKINS) {
+    const unlocked = isSkinUnlocked(skin, state.bestDist);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = ["skin-chip", skin.id === state.skin ? "selected" : "", unlocked ? "" : "locked"].filter(Boolean).join(" ");
+    btn.dataset.skinId = skin.id;
+    btn.setAttribute("aria-label", unlocked ? skin.name : `${skin.name}, unlocks at ${skin.unlock} m`);
+    btn.innerHTML = `<span class="skin-swatch" style="background:${skin.swatch}"></span><span class="skin-meta">${unlocked ? skin.name.replace(" ", "<br>") : skin.unlock + " m"}</span>`;
+    btn.addEventListener("click", () => {
+      if (!unlocked) return;
+      state.skin = skin.id;
+      saveState(state);
+      sound.playFold();
+      syncHeaderAndTitle();
+      renderSkins();
+    });
+    ui.skinList.appendChild(btn);
+  }
 }
 
 // === Origami Skill Tree ===
@@ -616,6 +675,7 @@ ui.btnRetry.addEventListener("click", () => {
 const openTree = () => {
   sound.ensure();
   renderTree();
+  renderSkins();
   setMode("tree");
 };
 ui.btnOpenTree.addEventListener("click", openTree);
@@ -757,6 +817,7 @@ function stepFlight(dt) {
         flight.combo = Math.min(10, flight.combo + 1);
         flight.comboTimer = params.comboDuration;
         flight.speed = Math.min(params.maxSpeed, flight.speed + 10 * params.gustPowerMult);
+        flight.trailBoost = 1;
         flight.vy = Math.max(flight.vy + 2.6, 3.8);
         const reward = Math.round((9 + flight.combo * 3) * params.crystalMult * params.draftMult);
         flight.crystalsRun += reward;
@@ -813,6 +874,54 @@ function stepFlight(dt) {
     }
   }
 
+  // 3b. Slipstream ribbons
+  for (const sl of world.slipstreams) {
+    const tail = sl.z - sl.length;
+    const insideZ = flight.pos.z <= sl.z + 1.2 && flight.pos.z >= tail - 1.2;
+    const insideX = Math.abs(flight.pos.x - sl.x) < sl.width * 0.62;
+    const insideY = Math.abs(flight.pos.y - sl.y) < 2.6;
+    const inside = insideZ && insideX && insideY;
+    if (inside) {
+      flight.speed = Math.min(params.maxSpeed, flight.speed + 9.5 * dt);
+      flight.trailBoost = Math.max(flight.trailBoost, 0.55);
+      if (!sl.rewarded) {
+        sl.rewarded = true;
+        flight.slipstreamsHit += 1;
+        const bonus = Math.round(6 * params.crystalMult);
+        flight.crystalsRun += bonus;
+        sound.playSlipstream();
+        world.spawnBurst(flight.pos, 0xE8F7FF, 12);
+        showToast(`Slipstream +${bonus}`, true);
+      }
+    }
+    sl.inside = inside;
+  }
+
+  // 3c. Bouncy cloud pillows (Cloud Spires and above)
+  for (const p of world.pillows) {
+    if (p.cool > 0) continue;
+    const dx = flight.pos.x - p.x;
+    const dz = flight.pos.z - p.z;
+    if (dx * dx + dz * dz > p.radius * p.radius) continue;
+    const topY = p.y + p.top;
+    const fromAbove = flight.prevY >= topY - 0.35;
+    const grazing = flight.pos.y <= topY + 1.15 && flight.pos.y >= topY - 1.7;
+    if (fromAbove && grazing && flight.vy < 3.5) {
+      p.cool = 0.85;
+      p.squash = 1;
+      flight.vy = Math.max(flight.vy, 0) + 8.6;
+      flight.speed = Math.min(params.maxSpeed, flight.speed + 2.4);
+      flight.pillowsHit += 1;
+      flight.trailBoost = Math.max(flight.trailBoost, 0.4);
+      const bonus = Math.round(4 * params.crystalMult);
+      flight.crystalsRun += bonus;
+      sound.playPillow();
+      world.spawnBurst(new THREE.Vector3(flight.pos.x, topY, flight.pos.z), 0xFFFDF8, 14);
+      showToast(`Cloud Bounce +${bonus}`, true);
+    }
+  }
+  flight.prevY = flight.pos.y;
+
   // 4. Obstacles + Close Calls + Arch Gates
   for (const o of world.obstacles) {
     const dz = Math.abs(flight.pos.z - o.z);
@@ -868,7 +977,11 @@ function stepFlight(dt) {
   const wobble = isStalling ? Math.sin(flight.elapsed * 26) * 0.22 : 0;
   world.planeGroup.position.copy(flight.pos);
   world.planeGroup.rotation.set(flight.pitch, 0, flight.roll + wobble);
-  world.updateTrails();
+  flight.trailBoost = Math.max(0, flight.trailBoost - dt * 0.85);
+  const dive = Math.max(0, -flight.pitch);
+  const speedGlow = Math.max(0, Math.min(1, (flight.speed - 16) / 34));
+  const trailPower = Math.min(1, 0.22 + dive * 1.35 + speedGlow * 0.28 + flight.trailBoost * 0.7);
+  world.updateTrails(trailPower);
 
   ui.hudDist.textContent = Math.floor(flight.dist);
   ui.hudCrystals.textContent = Math.floor(state.crystals + flight.crystalsRun);
@@ -949,17 +1062,31 @@ function loop(now) {
     world.camera.position.z = camTargetZ;
     world.camera.lookAt(flight.pos.x * 0.85, flight.pos.y + 0.8, flight.pos.z - 16);
 
-    const targetFov = 60 + Math.max(0, (flight.speed - 18) * 0.45) + (flight.gustFlash > 0 ? 6 : 0);
+    const diveKick = Math.max(0, -flight.pitch) * 7.5;
+    const targetFov = 60 + Math.max(0, (flight.speed - 18) * 0.52) + diveKick + flight.trailBoost * 4.5 + (flight.gustFlash > 0 ? 6 : 0);
     flight.gustFlash = Math.max(0, flight.gustFlash - dt);
     world.camera.fov += (targetFov - world.camera.fov) * Math.min(1, dt * 5);
     world.camera.updateProjectionMatrix();
   } else if (mode === "charging") {
     world.camera.position.lerp(new THREE.Vector3(0, 16.5, 11.2), Math.min(1, dt * 5));
     world.camera.lookAt(0, 13.5, -20);
-  } else if (mode === "title" || mode === "tree") {
+  } else if (mode === "tree") {
+    world.camera.position.lerp(new THREE.Vector3(3.6, 17.4, 18.5), Math.min(1, dt * 3.2));
+    world.camera.lookAt(0, 13.4, 1.8);
+    if (!world.camera.view || world.camera.view.enabled !== true || mode === "tree") {
+      const h = window.innerHeight;
+      world.camera.setViewOffset(window.innerWidth, h, 0, h * 0.33, window.innerWidth, h);
+    }
+  } else if (mode === "title") {
     const orbitX = Math.sin(timeSec * 0.32) * 3.8;
     world.camera.position.lerp(new THREE.Vector3(orbitX, 16.2, 10.6), Math.min(1, dt * 3));
     world.camera.lookAt(0, 13.2, -16);
+  }
+
+  if (world.rampGroup) world.rampGroup.visible = mode !== "tree";
+
+  if (mode !== "tree" && world.camera.view && world.camera.view.enabled) {
+    world.camera.clearViewOffset();
   }
 
   world.updateEnvironment(world.planeGroup.position, dt, timeSec);
@@ -974,4 +1101,30 @@ requestAnimationFrame(loop);
 window.__PO_GAME__ = {
   getState: () => ({ mode, flight: { ...flight, pos: { x: flight.pos.x, y: flight.pos.y, z: flight.pos.z } }, saved: state }),
   forceFinish: () => finishFlight("Smooth Landing", false),
+  debugWarp: (dist, y) => {
+    flight.pos.z = -Math.abs(dist);
+    flight.dist = Math.abs(dist);
+    if (typeof y === "number") flight.pos.y = y;
+    world.planeGroup.position.copy(flight.pos);
+    world.ensureSpawnedAhead(flight.pos.z, params.ringChance);
+  },
+  debugPillows: () => world.pillows.map((p) => ({ x: p.x, y: p.y, z: p.z, top: p.top })),
+  debugPlace: (x, y, z, vy) => {
+    flight.pos.set(x, y, z);
+    flight.prevY = y + 1.2;
+    flight.vy = vy ?? -2;
+    flight.speed = Math.max(flight.speed, 22);
+  },
+  debugWorld: () => ({
+    trails: world.trails.length,
+    trailOpacity: world.trails[0] ? world.trails[0].mat.opacity : 0,
+    trailIntensity: world.trailIntensity,
+    slipstreams: world.slipstreams.length,
+    pillows: world.pillows.length,
+    stars: world.skyMat.uniforms.starAmount.value,
+    sunDir: world.skyMat.uniforms.sunDir.value.toArray(),
+    skin: world.currentSkin,
+    fov: world.camera.fov,
+    skyTop: world.skyMat.uniforms.topColor.value.getHexString(),
+  }),
 };

@@ -192,6 +192,62 @@ export class SoundEngine {
     src.start(now);
   }
 
+  playSlipstream() {
+    if (!this.ensure()) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const len = Math.floor(ctx.sampleRate * 0.55);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const env = Math.sin((i / len) * Math.PI);
+      d[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const f = ctx.createBiquadFilter();
+    f.type = "bandpass";
+    f.frequency.setValueAtTime(520, now);
+    f.frequency.exponentialRampToValueAtTime(1680, now + 0.42);
+    f.Q.value = 0.8;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.16, now + 0.06);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+    src.connect(f); f.connect(g); g.connect(ctx.destination);
+    src.start(now);
+
+    [659.25, 830.61, 987.77].forEach((hz, i) => {
+      const osc = ctx.createOscillator();
+      const og = ctx.createGain();
+      osc.type = "sine";
+      const t = now + i * 0.07;
+      osc.frequency.setValueAtTime(hz, t);
+      og.gain.setValueAtTime(0.0008, t);
+      og.gain.linearRampToValueAtTime(0.055, t + 0.03);
+      og.gain.exponentialRampToValueAtTime(0.0008, t + 0.38);
+      osc.connect(og); og.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.4);
+    });
+  }
+
+  playPillow() {
+    if (!this.ensure()) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(240, now);
+    osc.frequency.exponentialRampToValueAtTime(520, now + 0.16);
+    g.gain.setValueAtTime(0.09, now);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.28);
+    osc.connect(g); g.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.3);
+  }
+
   playLand(crashed) {
     if (!this.ensure()) return;
     const ctx = this.ctx;
